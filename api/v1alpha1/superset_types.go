@@ -698,14 +698,13 @@ type SeedTaskSpec struct {
 // +kubebuilder:validation:XValidation:rule="has(self.password) || has(self.passwordFrom)",message="one of password or passwordFrom must be set"
 // +kubebuilder:validation:XValidation:rule="!has(self.password) || !has(self.passwordFrom)",message="password and passwordFrom are mutually exclusive"
 type SeedSourceSpec struct {
-	// Source database hostname.
-	// Mutually exclusive with hostFrom.
+	// Database type: PostgreSQL (default) or MySQL.
 	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Host string `json:"host,omitempty"`
+	// +kubebuilder:validation:Enum=PostgreSQL;MySQL
+	// +kubebuilder:default=PostgreSQL
+	Type *string `json:"type,omitempty"`
 
-	// Reference to a Secret key containing the source database hostname.
-	// Mutually exclusive with host.
+	// Connection specification, includes host, port, database, username and password
 	// +optional
 	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
 
