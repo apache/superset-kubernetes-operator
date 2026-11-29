@@ -23,8 +23,19 @@ import (
 )
 
 // migrateInputs returns the migrate-specific inputs that contribute to its step
-// checksum. Migrate is image/schema-version driven and intentionally ignores
-// most config changes — a config tweak alone must not re-run migrations. When
+// checksum. Migrate is driven by the Superset release and intentionally ignores
+// most config changes — a config tweak alone must not re-run migrations.
+//
+// The image input is the full lifecycle image, except when the last migrate
+// completed on an image of the same release (see sameRelease): then the image
+// recorded for that run is hashed instead, so a rebuild or build variant of
+// the same release (6.0.0 → 6.0.0-py312) leaves the checksum, and the
+// database schema, untouched and migrate and its drain are skipped. Hashing
+// the recorded image rather than a parsed version keeps checksums computed by
+// earlier operator releases valid, so upgrading the operator doesn't re-run
+// migrate. Tags whose release can't be determined re-run migrate on any change.
+//
+// When
 // createDatabase is true, the migrate Job carries a create-database init
 // container that reads the structured metastore target; changes to that
 // target (literal values or Secret selector identities) must re-run migrate so
@@ -37,7 +48,13 @@ import (
 // hardening, so a checksum bump is what lets a fixed operator retry after a
 // previously failed run.
 func (r *SupersetReconciler) migrateInputs(superset *supersetv1alpha1.Superset) any {
-	currentImage := resolveLifecycleImage(&superset.Spec.Image, lifecycleImageOverride(superset))
+	image := resolveLifecycleImage(&superset.Spec.Image, lifecycleImageOverride(superset))
+	if superset.Status.Lifecycle != nil {
+		if last := superset.Status.Lifecycle.Migrate; last != nil &&
+			last.State == supersetv1alpha1.TaskStateComplete && sameRelease(last.Image, image) {
+			image = last.Image
+		}
+	}
 	trigger := ""
 	if superset.Spec.Lifecycle != nil && superset.Spec.Lifecycle.Migrate != nil {
 		trigger = derefOrDefault(superset.Spec.Lifecycle.Migrate.Trigger, "")
@@ -84,7 +101,7 @@ func (r *SupersetReconciler) migrateInputs(superset *supersetv1alpha1.Superset) 
 		Target              any
 		InitContainerScript string
 	}{
-		Image:               currentImage,
+		Image:               image,
 		Trigger:             trigger,
 		BootstrapScript:     effectiveLifecycleBootstrapScript(&superset.Spec),
 		CreateDatabase:      createDatabase,
