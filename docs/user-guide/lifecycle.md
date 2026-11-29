@@ -47,7 +47,7 @@ Each task has hardcoded trigger inputs — what it watches for changes:
 | Task | Watches | Re-runs when... |
 |------|---------|-----------------|
 | Seed | `trigger`, `cronSchedule` tick, `source`, `excludeTables`, `excludeTableData`, `postSeedSQL`, seed (database-tool) image, target Superset image | Trigger value changes, schedule tick boundary crossed, source or seed settings change, or the target image changes (so the data set is re-seeded before migrate runs against it) |
-| Migrate | `trigger`, lifecycle image, bootstrap script, `metastore.createDatabase`; when `createDatabase` is set, also the target metastore type, host, port, database, username (literal values or Secret selector references), and the create-database init-container script | Trigger value changes, image tag or repository changes, bootstrap script changes, `createDatabase` is toggled, or the create-database target changes |
+| Migrate | `trigger`, the Superset release of the lifecycle image, bootstrap script, `metastore.createDatabase`; when `createDatabase` is set, also the target metastore type, host, port, database, username (literal values or Secret selector references), and the create-database init-container script | Trigger value changes, the image moves to a different release or repository (see [Changing the image tag](#changing-the-image-tag)), bootstrap script changes, `createDatabase` is toggled, or the create-database target changes |
 | Rotate | `trigger`, lifecycle image, bootstrap script, `secretKey`/`secretKeyFrom`, `previousSecretKey`/`previousSecretKeyFrom` | Trigger value changes, image changes, bootstrap script changes, or the current or previous secret key (or its Secret reference) changes |
 | Init | `trigger`, lifecycle image, bootstrap script, rendered lifecycle `superset_config.py`, injected env vars (secret key, metastore, Valkey, and admin user settings) | Trigger value changes, image changes, bootstrap script changes, or any change to the rendered config or injected env vars |
 
@@ -146,7 +146,14 @@ kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
 
 ### Changing the image tag
 
-Any change to the resolved lifecycle image tag re-runs the migrate task (`superset db upgrade`), whether the new tag is a higher or lower version. The operator does not compare versions — it runs `superset db upgrade` on every image change.
+Changing the resolved lifecycle image to a different Superset release re-runs the migrate task (`superset db upgrade`), whether the new release is higher or lower.
+
+A different image of the **same release** keeps the completed migrate: migrate and its drain are skipped, and init still re-runs against the new image. Two images are the same release when they come from the same repository and their tags name the same version after the operator ignores:
+
+- a leading `v` (`v6.0.0`)
+- the build-variant suffixes `-dev`, `-lean`, `-arm` and `-py3NN` (such as `-py312`), alone or combined (`6.0.0-dev-arm`)
+
+For example, `apache/superset:6.0.0` → `apache/superset:6.0.0-py312` skips migrate. A release candidate is its own release, so `6.0.0rc4` → `6.0.0` re-runs migrate. Any other tag, such as `latest`, `master`, a commit SHA, a date stamp or another suffix (`-websocket`), re-runs migrate on every change, as does moving the same tag to a different repository or mirror. When `lifecycle.seed` is configured, any image change still re-seeds, which re-runs migrate after it, and a configured `lifecycle.rotate` also re-runs on any image change.
 
 The migrate trigger keys off the resolved `repository:tag` string, not the underlying image digest. Mutable tags therefore do **not** re-run migrate: repointing a tag such as `latest` (or any tag) at a new digest leaves the string unchanged, so no migration runs. To force a migration, change the tag to a distinct value or bump `migrate.trigger`.
 
@@ -563,7 +570,7 @@ The lifecycle uses a **checksum chain** to determine which tasks execute and whi
 
 **Upstream propagation is automatic:** when seed re-runs (e.g., trigger changed), its status checksum changes. That new value flows into migrate's checksum computation, making it differ from its stored value — so migrate re-runs too. The chain continues transitively through rotate to init.
 
-**Isolation by design:** each task watches only its own relevant inputs. Migrate is image/schema-version driven and intentionally ignores feature/config changes — a config tweak does not re-run migrations. Init is the config-sensitive task: rendered `superset_config.py` changes propagate here. Seed tracks both the source connection identity and the *target* Superset image, so a staging image change triggers a fresh seed before migrations re-run. Rotate fires on secret-key transitions.
+**Isolation by design:** each task watches only its own relevant inputs. Migrate is driven by the Superset release of the lifecycle image (a build variant of the same release keeps the checksum) and intentionally ignores feature/config changes — a config tweak does not re-run migrations. Init is the config-sensitive task: rendered `superset_config.py` changes propagate here. Seed tracks both the source connection identity and the *target* Superset image, so a staging image change triggers a fresh seed before migrations re-run. Rotate fires on secret-key transitions.
 
 **What checksums do NOT cover:** checksums hash *task-semantic* inputs only. Pod-level fields like resource requests/limits, node selectors, tolerations, affinity, and other `podTemplate` knobs are not part of the task checksum and do not by themselves trigger a re-run. Such changes apply on the next execution that *is* triggered by a semantic input change. This is intentional: a pure scheduling tweak should not, for example, re-run a destructive `seed`.
 

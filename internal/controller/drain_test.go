@@ -355,6 +355,113 @@ func TestDrainIfNeededSkipsWhenOnlyNonDrainInitWillRun(t *testing.T) {
 	assertNoEvents(t, recorder)
 }
 
+func TestDrainIfNeededSkipsForSameReleaseImageChange(t *testing.T) {
+	ctx := context.Background()
+	scheme := testScheme(t)
+	recorder := events.NewFakeRecorder(10)
+	r := &SupersetReconciler{Recorder: recorder}
+
+	// Lifecycle completed on 6.0.0; the spec now asks for a build variant of
+	// the same release.
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "test-uid",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image:     supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
+			WebServer: &supersetv1alpha1.WebServerComponentSpec{},
+		},
+	}
+	superset.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{
+		Migrate: &supersetv1alpha1.TaskRefStatus{State: supersetv1alpha1.TaskStateComplete, Image: "apache/superset:6.0.0"},
+	}
+	completed := make(map[string]string)
+	for _, step := range r.walkLifecycleCascade(superset, "config-checksum") {
+		completed[step.Desc.TaskType] = step.TaskChecksum
+	}
+	superset.Status.Lifecycle.LastCompletedChecksums = completed
+	superset.Status.Lifecycle.Migrate.CompletedChecksum = completed[taskTypeMigrate]
+	superset.Spec.Image.Tag = "6.0.0-py312"
+
+	pod := &corev1.Pod{
+		Name:      "test-web-server-abc",
+		Namespace: "default",
+		Labels: map[string]string{
+			common.LabelKeyParent:    "test",
+			common.LabelKeyComponent: string(common.ComponentWebServer),
+		},
+	}
+	c := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(superset, pod).
+		Build()
+	r.Client = c
+	r.Scheme = scheme
+
+	if got := r.pendingLifecycleTasks(superset, "config-checksum"); len(got) != 1 || got[0] != "Init" {
+		t.Fatalf("expected only init to re-run for a same-release image change, got %v", got)
+	}
+	result, err := r.drainIfNeeded(ctx, superset, "config-checksum", supersetv1alpha1.SupersetPhaseInitializing)
+	if err != nil {
+		t.Fatalf("drainIfNeeded: %v", err)
+	}
+	if !result.Complete {
+		t.Fatalf("expected drain to be skipped for a same-release image change, got %#v", result)
+	}
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: pod.Name}, &corev1.Pod{}); err != nil {
+		t.Fatalf("expected web-server pod to remain: %v", err)
+	}
+	assertNoEvents(t, recorder)
+}
+
+// TestLifecycleChecksumsSurviveOperatorUpgrade pins the task checksums the
+// operator computed before same-release detection existed (main at c2192fd).
+// If they drift, every existing Superset re-runs migrate, with a drain, when
+// the operator is upgraded.
+func TestLifecycleChecksumsSurviveOperatorUpgrade(t *testing.T) {
+	// These checksums were produced by the operator at commit c2192fd (0.4.0
+	// plus later fixes on main) for the Superset below, by running
+	// walkLifecycleCascade on that commit. They stand in for what is already
+	// stored in status.lifecycle.lastCompletedChecksums on deployed clusters.
+	//
+	// Do not update them to make this test pass. A failure here means the
+	// change alters the migrate or init checksum of a resource whose spec
+	// didn't change, so upgrading the operator would re-run those tasks, and
+	// migrate's drain, on every existing Superset. Change the checksum inputs
+	// so these values still match. Update them only for a deliberate, released
+	// checksum change, called out in the changelog, and say so in the PR.
+	const (
+		migrateChecksum = "sha256:2345b63b54878637233197fabad5bc90ffb41e52788698fb48a078cd8ff15dfc"
+		initChecksum    = "sha256:04de51bcbbf7856d04ff18dbb0cc67447a24e5546ee25b9cbced12c594e8b8b3"
+	)
+	r := &SupersetReconciler{}
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "test-uid",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
+		},
+		Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{
+			Migrate: &supersetv1alpha1.TaskRefStatus{State: supersetv1alpha1.TaskStateComplete, Image: "apache/superset:6.0.0"},
+			LastCompletedChecksums: map[string]string{
+				taskTypeMigrate: migrateChecksum,
+				taskTypeInit:    initChecksum,
+			},
+		}},
+	}
+
+	if !r.allTasksStillComplete(superset, "config-checksum") {
+		t.Fatalf("expected checksums recorded by the previous operator release to still match, got %#v",
+			r.walkLifecycleCascade(superset, "config-checksum"))
+	}
+
+	// A same-release change after the upgrade keeps that recorded migrate
+	// checksum.
+	superset.Spec.Image.Tag = "6.0.0-py312"
+	for _, step := range r.walkLifecycleCascade(superset, "config-checksum") {
+		if step.Desc.TaskType == taskTypeMigrate && step.TaskChecksum != migrateChecksum {
+			t.Fatalf("expected migrate checksum %s after a same-release change, got %s", migrateChecksum, step.TaskChecksum)
+		}
+	}
+}
+
 func completedLifecycleChecksums(r *SupersetReconciler, superset *supersetv1alpha1.Superset) map[string]string {
 	checksums := make(map[string]string)
 	incomingChecksum := string(superset.UID)
