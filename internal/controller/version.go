@@ -19,6 +19,69 @@ under the License.
 
 package controller
 
+import (
+	"regexp"
+	"strings"
+
+	"github.com/Masterminds/semver/v3"
+)
+
+// buildVariantSuffix matches one trailing build-variant suffix that the
+// apache/superset images append to a release tag (6.0.0-dev, 6.0.0-py312,
+// 6.0.0-lean, 6.0.0-arm). Variants of one release share its database schema.
+var buildVariantSuffix = regexp.MustCompile(`-(dev|lean|arm|py3[0-9]{2})$`)
+
+// releaseCandidate matches the Python-style release-candidate tags Superset
+// publishes (6.0.0rc4) so they can be rewritten as SemVer prereleases.
+var releaseCandidate = regexp.MustCompile(`^([0-9]+\.[0-9]+\.[0-9]+)rc([0-9]+)$`)
+
+// releaseCandidatePrerelease is the only prerelease a parsed tag may carry.
+var releaseCandidatePrerelease = regexp.MustCompile(`^rc\.[0-9]+$`)
+
+// parseSupersetVersion parses a Superset image tag into the release it was
+// built from. It strips a leading "v" and any build-variant suffixes, and
+// rewrites "rcN" as the SemVer prerelease "-rc.N". It returns false for tags
+// that don't name a release: latest, master, commit SHAs, date stamps, and
+// suffixes outside the known build variants (such as -websocket).
+func parseSupersetVersion(tag string) (*semver.Version, bool) {
+	tag = strings.TrimPrefix(tag, "v")
+	for {
+		trimmed := buildVariantSuffix.ReplaceAllString(tag, "")
+		if trimmed == tag {
+			break
+		}
+		tag = trimmed
+	}
+	tag = releaseCandidate.ReplaceAllString(tag, "$1-rc.$2")
+
+	// StrictNewVersion requires a full MAJOR.MINOR.PATCH, so an all-digit
+	// short SHA or a date stamp can't parse as a huge major version.
+	version, err := semver.StrictNewVersion(tag)
+	if err != nil {
+		return nil, false
+	}
+	if version.Metadata() != "" {
+		return nil, false
+	}
+	if pre := version.Prerelease(); pre != "" && !releaseCandidatePrerelease.MatchString(pre) {
+		return nil, false
+	}
+	return version, true
+}
+
+// sameRelease reports whether two lifecycle image references come from the
+// same repository and their tags parse to the same Superset release, such as
+// apache/superset:6.0.0 and apache/superset:6.0.0-py312. Images whose release
+// can't be determined are never the same release.
+func sameRelease(imageA, imageB string) bool {
+	if repoFromImageRef(imageA) != repoFromImageRef(imageB) {
+		return false
+	}
+	versionA, okA := parseSupersetVersion(tagFromImageRef(imageA))
+	versionB, okB := parseSupersetVersion(tagFromImageRef(imageB))
+	return okA && okB && versionA.Equal(versionB)
+}
+
 // ImageRef returns the canonical "repository:tag" string for an image.
 func ImageRef(repository, tag string) string {
 	return repository + ":" + tag
