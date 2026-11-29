@@ -20,6 +20,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -32,6 +33,7 @@ import (
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	supersetv1alpha1 "github.com/apache/superset-kubernetes-operator/api/v1alpha1"
 )
@@ -87,12 +89,22 @@ func TestLifecyclePipeline_FullSuccess(t *testing.T) {
 		},
 	}
 
-	c := fake.NewClientBuilder().
+	// Count task Job creations so the same-release step below can assert how
+	// many times each task actually ran.
+	jobsCreated := map[string]int{}
+	c := interceptor.NewClient(fake.NewClientBuilder().
 		WithScheme(scheme).
 		WithObjects(superset).
 		WithStatusSubresource(&supersetv1alpha1.Superset{}).
-		Build()
-	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(50)}
+		Build(), interceptor.Funcs{
+		Create: func(ctx context.Context, cl client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			if _, ok := obj.(*batchv1.Job); ok {
+				jobsCreated[obj.GetName()]++
+			}
+			return cl.Create(ctx, obj, opts...)
+		},
+	})
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(200)}
 
 	expected := []string{taskTypeSeed, taskTypeMigrate, taskTypeRotate, taskTypeInit}
 	for _, taskType := range expected {
@@ -143,6 +155,51 @@ func TestLifecyclePipeline_FullSuccess(t *testing.T) {
 	if superset.Status.LastLifecycleImage != "apache/superset:6.0.1" {
 		t.Fatalf("expected LastLifecycleImage to advance to 6.0.1, got %q", superset.Status.LastLifecycleImage)
 	}
+
+	// A same-release image change with seed configured still re-runs migrate:
+	// seed hashes the full image, and its new checksum cascades into migrate.
+	// Migrate's own checksum then flips once. The first pass still sees the
+	// completed 6.0.1 migrate and hashes that recorded image; the stale reset
+	// sets migrate Pending, so the next pass hashes 6.0.1-py312. It must settle
+	// with exactly one migrate Job, because creating that Job records the new
+	// image. If the recorded image stopped advancing, migrate would re-run, with
+	// a drain, on every reconcile.
+	clear(jobsCreated)
+	superset.Spec.Image.Tag = "6.0.1-py312"
+	driveLifecycleToCompletion(t, r, c, superset, expected...)
+	assert.Equal(t, 1, jobsCreated["test-migrate"], "migrate Jobs created for the same-release change")
+	assert.Equal(t, "apache/superset:6.0.1-py312", superset.Status.Lifecycle.Migrate.Image)
+
+	settled := maps.Clone(jobsCreated)
+	for range 3 {
+		res, err := r.reconcileLifecycle(context.Background(), superset, "config-checksum", nil, "sa")
+		require.NoError(t, err)
+		require.True(t, res.Complete, "expected the lifecycle to stay complete, got %#v", res)
+	}
+	assert.Equal(t, settled, jobsCreated, "no task should re-run once the lifecycle settles")
+}
+
+// driveLifecycleToCompletion reconciles, marking each task Job in taskTypes
+// succeeded as it appears, until the lifecycle reports Complete. The loop is
+// bounded so a checksum that never settles fails the test instead of hanging.
+func driveLifecycleToCompletion(t *testing.T, r *SupersetReconciler, c client.Client, superset *supersetv1alpha1.Superset, taskTypes ...string) {
+	t.Helper()
+	for range 20 {
+		res, err := r.reconcileLifecycle(context.Background(), superset, "config-checksum", nil, "sa")
+		require.NoError(t, err)
+		require.False(t, res.TerminalFailure, "unexpected terminal failure: %#v", superset.Status)
+		if res.Complete {
+			return
+		}
+		for _, taskType := range taskTypes {
+			job, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskType))
+			require.NoError(t, err)
+			if job != nil && !jobComplete(job) {
+				markJobSucceeded(t, c, job)
+			}
+		}
+	}
+	t.Fatalf("lifecycle did not complete within iteration budget; status=%#v", superset.Status)
 }
 
 // TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease drives the
@@ -164,27 +221,9 @@ func TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease(t *testing.
 		WithStatusSubresource(&supersetv1alpha1.Superset{}).
 		Build()
 	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(100)}
-
-	// runToCompletion reconciles, marking each task Job succeeded as it
-	// appears, until the lifecycle reports Complete.
 	runToCompletion := func(t *testing.T) {
 		t.Helper()
-		for range 12 {
-			res, err := r.reconcileLifecycle(context.Background(), superset, "config-checksum", nil, "sa")
-			require.NoError(t, err)
-			require.False(t, res.TerminalFailure, "unexpected terminal failure: %#v", superset.Status)
-			if res.Complete {
-				return
-			}
-			for _, taskType := range []string{taskTypeMigrate, taskTypeInit} {
-				job, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskType))
-				require.NoError(t, err)
-				if job != nil && !jobComplete(job) {
-					markJobSucceeded(t, c, job)
-				}
-			}
-		}
-		t.Fatalf("lifecycle did not complete within iteration budget; status=%#v", superset.Status)
+		driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate, taskTypeInit)
 	}
 
 	runToCompletion(t)

@@ -417,6 +417,17 @@ func TestDrainIfNeededSkipsForSameReleaseImageChange(t *testing.T) {
 // If they drift, every existing Superset re-runs migrate, with a drain, when
 // the operator is upgraded.
 func TestLifecycleChecksumsSurviveOperatorUpgrade(t *testing.T) {
+	// These checksums were produced by the operator at commit c2192fd (0.4.0
+	// plus later fixes on main) for the Superset below, by running
+	// walkLifecycleCascade on that commit. They stand in for what is already
+	// stored in status.lifecycle.lastCompletedChecksums on deployed clusters.
+	//
+	// Do not update them to make this test pass. A failure here means the
+	// change alters the migrate or init checksum of a resource whose spec
+	// didn't change, so upgrading the operator would re-run those tasks, and
+	// migrate's drain, on every existing Superset. Change the checksum inputs
+	// so these values still match. Update them only for a deliberate, released
+	// checksum change, called out in the changelog, and say so in the PR.
 	const (
 		migrateChecksum = "sha256:2345b63b54878637233197fabad5bc90ffb41e52788698fb48a078cd8ff15dfc"
 		initChecksum    = "sha256:04de51bcbbf7856d04ff18dbb0cc67447a24e5546ee25b9cbced12c594e8b8b3"
