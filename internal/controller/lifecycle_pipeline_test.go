@@ -145,6 +145,70 @@ func TestLifecyclePipeline_FullSuccess(t *testing.T) {
 	}
 }
 
+// TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease drives the
+// default migrate → init pipeline through image changes. A build variant of
+// the same release re-runs init but keeps the completed migrate; a new
+// release re-runs migrate. Seed and rotate are left out because they hash the
+// full image and would re-run migrate through the cascade on any change.
+func TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease(t *testing.T) {
+	scheme := testScheme(t)
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "uid-1",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
+		},
+	}
+	c := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(superset).
+		WithStatusSubresource(&supersetv1alpha1.Superset{}).
+		Build()
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(100)}
+
+	// runToCompletion reconciles, marking each task Job succeeded as it
+	// appears, until the lifecycle reports Complete.
+	runToCompletion := func(t *testing.T) {
+		t.Helper()
+		for range 12 {
+			res, err := r.reconcileLifecycle(context.Background(), superset, "config-checksum", nil, "sa")
+			require.NoError(t, err)
+			require.False(t, res.TerminalFailure, "unexpected terminal failure: %#v", superset.Status)
+			if res.Complete {
+				return
+			}
+			for _, taskType := range []string{taskTypeMigrate, taskTypeInit} {
+				job, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskType))
+				require.NoError(t, err)
+				if job != nil && !jobComplete(job) {
+					markJobSucceeded(t, c, job)
+				}
+			}
+		}
+		t.Fatalf("lifecycle did not complete within iteration budget; status=%#v", superset.Status)
+	}
+
+	runToCompletion(t)
+	require.Equal(t, "apache/superset:6.0.0", superset.Status.Lifecycle.Migrate.Image)
+	migrateChecksum := superset.Status.Lifecycle.LastCompletedChecksums[taskTypeMigrate]
+
+	t.Run("same release keeps migrate and re-runs init", func(t *testing.T) {
+		superset.Spec.Image.Tag = "6.0.0-py312"
+		runToCompletion(t)
+		assert.Equal(t, "apache/superset:6.0.0", superset.Status.Lifecycle.Migrate.Image)
+		assert.Equal(t, migrateChecksum, superset.Status.Lifecycle.LastCompletedChecksums[taskTypeMigrate])
+		assert.Equal(t, "apache/superset:6.0.0-py312", superset.Status.Lifecycle.Init.Image)
+		assert.Equal(t, "apache/superset:6.0.0-py312", superset.Status.LastLifecycleImage)
+	})
+
+	t.Run("new release re-runs migrate", func(t *testing.T) {
+		superset.Spec.Image.Tag = "6.0.1rc1"
+		runToCompletion(t)
+		assert.Equal(t, "apache/superset:6.0.1rc1", superset.Status.Lifecycle.Migrate.Image)
+		assert.NotEqual(t, migrateChecksum, superset.Status.Lifecycle.LastCompletedChecksums[taskTypeMigrate])
+		assert.Equal(t, "apache/superset:6.0.1rc1", superset.Status.Lifecycle.Init.Image)
+	})
+}
+
 func taskJobName(parent, taskType string) string {
 	switch taskType {
 	case taskTypeSeed:
