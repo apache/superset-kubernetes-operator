@@ -2972,7 +2972,7 @@ All other fields have static defaults independent of preset.</p>
 </tr>
 <tr>
 <td><code>maxMemoryPerChild</code> <em>integer</em></td>
-<td>Maximum resident memory in bytes per worker before being replaced (prefork only; 0 = disabled).</td>
+<td>Maximum resident memory in KiB per worker before being replaced (prefork only; 0 = disabled). Passed to celery worker --max-memory-per-child, which is measured in kilobytes.</td>
 <td></td>
 <td>Minimum: 0 <br />Optional: {} <br /></td>
 </tr>
@@ -3190,7 +3190,7 @@ component.</p>
 <td><code>port</code> <em>integer</em></td>
 <td>Service port exposed to clients. Defaults to the component's standard port (8088 for web server, 5555 for Flower).</td>
 <td></td>
-<td>Optional: {} <br /></td>
+<td>Maximum: 65535 <br />Minimum: 1 <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>nodePort</code> <em>integer</em></td>
@@ -3220,7 +3220,7 @@ component.</p>
 </table>
 <h4 id="componentspec">ComponentSpec<a class="headerlink" href="#componentspec" title="Permanent link">&para;</a></h4>
 <p>ComponentSpec defines per-component identity fields.
-Embedded by all component specs except InitSpec.</p>
+Embedded by all deployment component specs (not by LifecycleSpec).</p>
 <p><em>Appears in:</em>
 - <a href="#celerybeatcomponentspec">CeleryBeatComponentSpec</a>
 - <a href="#celeryflowercomponentspec">CeleryFlowerComponentSpec</a>
@@ -3262,37 +3262,37 @@ Embedded by all component specs except InitSpec.</p>
 <tbody>
 <tr>
 <td><code>webServer</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>Web server status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>celeryWorker</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>Celery worker status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>celeryBeat</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>Celery beat status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>celeryFlower</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>Celery Flower status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>websocketServer</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>Websocket server status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>mcpServer</code> <em><a href="#componentrefstatus">ComponentRefStatus</a></em></td>
-<td></td>
+<td>MCP server status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -3764,13 +3764,13 @@ Unset fields inherit from spec.image.</p>
 <tbody>
 <tr>
 <td><code>host</code> <em>string</em></td>
-<td></td>
+<td>Hostname matched by this rule. Empty matches all hosts.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>paths</code> <em><a href="#ingresspath">IngressPath</a> array</em></td>
-<td></td>
+<td>Paths routed to the web server for this host. When empty, the host gets the default per-component routes.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -3792,13 +3792,13 @@ Unset fields inherit from spec.image.</p>
 <tbody>
 <tr>
 <td><code>path</code> <em>string</em></td>
-<td></td>
+<td>URL path matched by this rule.</td>
 <td>/</td>
 <td></td>
 </tr>
 <tr>
 <td><code>pathType</code> <em><a href="https://pkg.go.dev/k8s.io/api/networking/v1#PathType">PathType</a></em></td>
-<td></td>
+<td>How the path is matched (Prefix, Exact, or ImplementationSpecific).</td>
 <td>Prefix</td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -4335,7 +4335,7 @@ They are mutually exclusive.</p>
 <td><code>port</code> <em>integer</em></td>
 <td>Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL).</td>
 <td></td>
-<td>Optional: {} <br /></td>
+<td>Maximum: 65535 <br />Minimum: 1 <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>portFrom</code> <em><a href="https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector">SecretKeySelector</a></em></td>
@@ -4456,7 +4456,7 @@ Triggers on image tag changes and upstream task re-execution.</p>
 <tbody>
 <tr>
 <td><code>serviceMonitor</code> <em><a href="#servicemonitorspec">ServiceMonitorSpec</a></em></td>
-<td></td>
+<td>Prometheus ServiceMonitor for the web server. Requires the prometheus-operator CRDs.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -4906,8 +4906,8 @@ Static defaults: poolRecycle=3600, poolPrePing=false.</p>
 <h4 id="scalablecomponentspec">ScalableComponentSpec<a class="headerlink" href="#scalablecomponentspec" title="Permanent link">&para;</a></h4>
 <p>ScalableComponentSpec provides deployment template and scaling fields.
 Embedded by scalable components (WebServer, CeleryWorker, CeleryFlower,
-WebsocketServer, McpServer). Non-scalable components (CeleryBeat, Init)
-use DeploymentTemplate or PodTemplate directly.</p>
+WebsocketServer, McpServer). CeleryBeat uses DeploymentTemplate and
+PodTemplate directly; lifecycle tasks use PodTemplate only.</p>
 <p><em>Appears in:</em>
 - <a href="#celeryflowercomponentspec">CeleryFlowerComponentSpec</a>
 - <a href="#celeryworkercomponentspec">CeleryWorkerComponentSpec</a>
@@ -5084,7 +5084,7 @@ source uses the same database type as the target (metastore.type).</p>
 <td><code>port</code> <em>integer</em></td>
 <td>Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type.</td>
 <td></td>
-<td>Optional: {} <br /></td>
+<td>Maximum: 65535 <br />Minimum: 1 <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>portFrom</code> <em><a href="https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector">SecretKeySelector</a></em></td>
@@ -5609,13 +5609,13 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 <tbody>
 <tr>
 <td><code>conditions</code> <em><a href="https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition">Condition</a> array</em></td>
-<td></td>
+<td>Standard Kubernetes conditions describing the Superset's state.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>observedGeneration</code> <em>integer</em></td>
-<td></td>
+<td>Most recent metadata.generation the operator has reconciled.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5627,7 +5627,7 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 </tr>
 <tr>
 <td><code>components</code> <em><a href="#componentstatusmap">ComponentStatusMap</a></em></td>
-<td></td>
+<td>Per-component workload status.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5651,7 +5651,7 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 </tr>
 <tr>
 <td><code>configChecksum</code> <em>string</em></td>
-<td></td>
+<td>Checksum of the shared configuration inputs (secret key, metastore, Valkey, config, and worker presets) last reconciled.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5679,25 +5679,25 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 <tbody>
 <tr>
 <td><code>state</code> <em><a href="#taskstate">TaskState</a></em></td>
-<td></td>
+<td>Current state of the task.</td>
 <td></td>
 <td>Enum: [Pending Running Complete Failed] <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>startedAt</code> <em><a href="https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time">Time</a></em></td>
-<td></td>
+<td>When the current task run started.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>completedAt</code> <em><a href="https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time">Time</a></em></td>
-<td></td>
+<td>When the task last reached a terminal state.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>attempts</code> <em>integer</em></td>
-<td></td>
+<td>Number of attempts made for the current task inputs.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5709,13 +5709,13 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 </tr>
 <tr>
 <td><code>image</code> <em>string</em></td>
-<td></td>
+<td>Image (repository:tag) of the task Job's main container.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>message</code> <em>string</em></td>
-<td></td>
+<td>Human-readable detail about the task state. Failure messages are redacted and truncated.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5739,7 +5739,7 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 </tr>
 <tr>
 <td><code>conditions</code> <em><a href="https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition">Condition</a> array</em></td>
-<td></td>
+<td>Task-level conditions.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -5824,7 +5824,7 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 </tr>
 <tr>
 <td><code>startedAt</code> <em><a href="https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time">Time</a></em></td>
-<td></td>
+<td>When the operator first observed this upgrade.</td>
 <td></td>
 <td>Optional: {} <br /></td>
 </tr>
@@ -6029,7 +6029,7 @@ are enabled with sensible defaults — only host or hostFrom is required.</p>
 <td><code>port</code> <em>integer</em></td>
 <td>Valkey server port. Defaults to 6379 at runtime when neither port nor portFrom is set.</td>
 <td></td>
-<td>Optional: {} <br /></td>
+<td>Maximum: 65535 <br />Minimum: 1 <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>portFrom</code> <em><a href="https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector">SecretKeySelector</a></em></td>
