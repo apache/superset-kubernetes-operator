@@ -14,7 +14,11 @@ spec:
     singular: supersetdataset
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Available")].status
+      name: Available
+      type: string
+    name: v1alpha1
     schema:
       openAPIV3Schema:
         properties:
@@ -26,6 +30,44 @@ spec:
             type: object
           spec:
             properties:
+              apiAuth:
+                properties:
+                  passwordFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  usernameFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - passwordFrom
+                - usernameFrom
+                type: object
+                x-kubernetes-validations:
+                - message: API authentication Secret names and keys must be non-empty
+                  rule: self.usernameFrom.name != '' && self.usernameFrom.key != ''
+                    && self.passwordFrom.name != '' && self.passwordFrom.key != ''
+              catalog:
+                type: string
               databaseRef:
                 properties:
                   name:
@@ -34,14 +76,16 @@ spec:
                 required:
                 - name
                 type: object
-              datasetName:
-                type: string
-              deletion:
+              deletionPolicy:
+                default: Retain
                 enum:
-                - 0
-                - 1
-                type: integer
-              query:
+                - Retain
+                type: string
+              extra:
+                type: string
+              schema:
+                type: string
+              sql:
                 type: string
               supersetRef:
                 properties:
@@ -51,14 +95,24 @@ spec:
                 required:
                 - name
                 type: object
-              uuid:
+              tableName:
+                minLength: 1
                 type: string
             required:
+            - apiAuth
             - databaseRef
             - supersetRef
+            - tableName
             type: object
+            x-kubernetes-validations:
+            - message: tableName is required
+              rule: has(self.tableName)
+            - message: sql can be set only with tableName
+              rule: '!has(self.sql) || has(self.tableName)'
           status:
             properties:
+              checksum:
+                type: string
               conditions:
                 items:
                   properties:
@@ -95,14 +149,18 @@ spec:
                   - type
                   type: object
                 type: array
-              exists:
-                type: boolean
-              size:
-                items:
-                  type: integer
-                type: array
-              sorted:
-                type: boolean
+              jobName:
+                type: string
+              jobUID:
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              retryCount:
+                format: int32
+                type: integer
+              uuid:
+                type: string
             type: object
         type: object
     served: true
