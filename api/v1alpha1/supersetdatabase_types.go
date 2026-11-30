@@ -103,7 +103,7 @@ type SupersetDatabaseStatus struct {
 	// ObservedGeneration is the latest spec generation processed.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	// Checksum identifies the successfully imported configuration.
+	// Checksum identifies the configuration currently being imported or last imported successfully.
 	// +optional
 	Checksum string `json:"checksum,omitempty"`
 	// JobName is the stable import Job name currently being tracked.
