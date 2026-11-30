@@ -56,6 +56,10 @@ The operator enforces a strict separation between hardened modes (Production and
 
 Outside Development, the controller also re-checks the environment before using inline secrets, `adminUser`, or `loadExamples`, so a resource that bypasses CEL (for example on clusters older than Kubernetes 1.25, which ignore CRD validation rules) still cannot use them.
 
+`SupersetDatabase` and `SupersetDataset` imports use Secret references for the Superset API login and database/SSH credentials. The operator manager does not receive Kubernetes Secret read permissions; the import Job Pod gets only the Secret keys named by the child resource. Secret values are not included in ConfigMaps or import checksums. Secret value rotation alone does not trigger a new import; update a selector or another non-secret part of the resource to request one.
+
+Superset records API actions in its Action Log. Configure a custom `EVENT_LOGGER` that extends `superset.utils.log.DBEventLogger` and cleans the `ImportExportRestApi.import_` event before calling the parent logger: remove request details from `records`, `curated_payload`, and `curated_form_data`, and set `referrer` to `None`. This avoids persisting import credentials and request data in the Action Log. This configuration is managed on the Superset deployment, not by this operator. The operator's failure-message redaction is best-effort and does not protect Superset, proxy, driver, or other application logs.
+
 Development mode is intentionally less secure. It exists for local development with Kind or Minikube where secret management infrastructure is not available.
 
 ### Secret Handling

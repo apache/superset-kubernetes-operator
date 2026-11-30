@@ -1233,6 +1233,59 @@ spec:
 
 When suspended, the operator stops all reconciliation — no lifecycle task Jobs run, no component resources are created or updated, and no resources are deleted. Set `suspend: false` (or remove the field) to resume.
 
+## Importing databases and datasets
+
+Use `SupersetDatabase` and `SupersetDataset` resources to register database connections and datasets through Superset's asset import API. Each resource references a same-namespace `Superset` resource; datasets also reference a same-namespace `SupersetDatabase`. The Superset web server must be configured and available. API credentials must belong to an account allowed to import database and dataset assets.
+
+The API login and database credentials are Secret references. `SupersetDatabase` accepts either structured `connection` fields or `uriFrom` for a complete SQLAlchemy URI. Set `engine` explicitly with `uriFrom`. Plaintext passwords and URIs are not accepted. Dataset `tableName` is required; set `sql` as well when importing a virtual dataset.
+
+```yaml
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDatabase
+metadata:
+  name: analytics-db
+spec:
+  supersetRef:
+    name: analytics
+  name: Analytics database
+  engine: postgresql
+  connection:
+    host: postgres.example.svc
+    database: warehouse
+    username: superset_reader
+    passwordFrom:
+      name: warehouse-credentials
+      key: password
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+---
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDataset
+metadata:
+  name: orders
+spec:
+  supersetRef:
+    name: analytics
+  databaseRef:
+    name: analytics-db
+  tableName: orders
+  schema: public
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+```
+
+The operator generates stable asset UUIDs and records them in resource status. It creates an import Job for each resource; failed attempts are bounded. After retries are exhausted, fix the cause and reset `status.retryCount` to `0` to request a manual retry (for example, `kubectl patch supersetdatabase analytics-db --subresource=status --type=merge -p '{"status":{"retryCount":0}}'`). Deleting either Kubernetes resource retains its asset in Superset. For GitOps deployments, commit these resources alongside the `Superset` resource and let a tool such as Argo CD synchronize changes. See [Secret handling](../reference/security.md#secret-handling) for the Action Log configuration required to avoid recording import request data in Superset.
+
 ## Connecting PostgreSQL and Valkey
 
 The operator does not manage database or cache infrastructure. Use one of these approaches:
