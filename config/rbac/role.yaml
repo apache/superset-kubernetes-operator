@@ -120,29 +120,6 @@ rules:
 - apiGroups:
   - superset.apache.org
   resources:
-  - supersets
-  verbs:
-  - get
-  - list
-  - patch
-  - watch
-- apiGroups:
-  - superset.apache.org
-  resources:
-  - supersets/finalizers
-  verbs:
-  - update
-- apiGroups:
-  - superset.apache.org
-  resources:
-  - supersets/status
-  verbs:
-  - get
-  - patch
-  - update
-- apiGroups:
-  - superset.apache.org
-  resources:
   - supersetdatabases
   - supersetdatasets
   verbs:
@@ -154,7 +131,23 @@ rules:
   resources:
   - supersetdatabases/status
   - supersetdatasets/status
+  - supersets/status
   verbs:
   - get
   - patch
+  - update
+- apiGroups:
+  - superset.apache.org
+  resources:
+  - supersets
+  verbs:
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - superset.apache.org
+  resources:
+  - supersets/finalizers
+  verbs:
   - update
