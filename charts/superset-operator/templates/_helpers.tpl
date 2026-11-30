@@ -156,4 +156,10 @@ desired indentation.
 - apiGroups: [superset.apache.org]
   resources: [supersets]
   verbs: [get, list, patch, watch]
+- apiGroups: [superset.apache.org]
+  resources: [supersetdatabases, supersetdatasets]
+  verbs: [get, list, watch]
+- apiGroups: [superset.apache.org]
+  resources: [supersetdatabases/status, supersetdatasets/status]
+  verbs: [get, patch, update]
 {{- end }}

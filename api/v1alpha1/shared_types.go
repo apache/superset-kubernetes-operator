@@ -257,15 +257,34 @@ type SupersetDatabaseRef struct {
 	Name string `json:"name"`
 }
 
+// SupersetAPIAuthSpec contains credentials used only to authenticate to the
+// Superset REST API. Both values must be supplied through Kubernetes Secrets.
+// +kubebuilder:validation:XValidation:rule="self.usernameFrom.name != '' && self.usernameFrom.key != '' && self.passwordFrom.name != '' && self.passwordFrom.key != ''",message="API authentication Secret names and keys must be non-empty"
+type SupersetAPIAuthSpec struct {
+	// UsernameFrom references the Superset API username.
+	UsernameFrom corev1.SecretKeySelector `json:"usernameFrom"`
+	// PasswordFrom references the Superset API password.
+	PasswordFrom corev1.SecretKeySelector `json:"passwordFrom"`
+}
+
+// SecretJSONPathSpec maps a Superset JSONPath to a Secret value.
+// +kubebuilder:validation:XValidation:rule="self.valueFrom.name != '' && self.valueFrom.key != ''",message="Secret name and key must be non-empty"
+type SecretJSONPathSpec struct {
+	// JSONPath is the path in the imported asset (for example $.parameters).
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`^\$([.][A-Za-z_][A-Za-z0-9_]*|\[[^]]+\])*$`
+	JSONPath string `json:"jsonPath"`
+	// ValueFrom references the secret value to inject at JSONPath.
+	ValueFrom corev1.SecretKeySelector `json:"valueFrom"`
+}
+
 // DeletionPolicy controls what happens to the corresponding Superset object when its CR is deleted.
-// +kubebuilder:validation:Enum=Retain;Delete
+// +kubebuilder:validation:Enum=Retain
 type DeletionPolicy string
 
 const (
 	// DeletionPolicyRetain leaves the Superset-side object untouched when the CR is deleted.
 	DeletionPolicyRetain DeletionPolicy = "Retain"
-	// DeletionPolicyDelete removes the Superset-side object when the CR is deleted.
-	DeletionPolicyDelete DeletionPolicy = "Delete"
 )
 
 // --- Valkey cache configuration ---

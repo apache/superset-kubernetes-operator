@@ -7,13 +7,14 @@ to you under the Apache License, Version 2.0 (the
 "License"); you may not use this file except in compliance
 with the License.  You may obtain a copy of the License at
 
-    http://www.apache.org/licenses/LICENSE-2.0
+  http://www.apache.org/licenses/LICENSE-2.0
 
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
 */
 
 package v1alpha1
@@ -23,113 +24,117 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// SupersetDatabaseSpec defines the desired state of a managed Superset database
-// connection such as how to reach the database and how Superset should treat it.
+// SupersetDatabaseSpec defines a database asset imported into Superset.
+// +kubebuilder:validation:XValidation:rule="has(self.connection) != has(self.uriFrom)",message="exactly one of connection or uriFrom is required"
+// +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || has(self.engine)",message="engine is required with uriFrom"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || has(self.engine)",message="engine is required with connection"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (has(self.connection.host) || has(self.connection.hostFrom))",message="structured connection requires host or hostFrom"
+// +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || !has(self.connection)",message="uriFrom and connection are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !has(self.connection.password)",message="plaintext database password is not allowed; use passwordFrom"
+// +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || (self.uriFrom.name != '' && self.uriFrom.key != '')",message="uriFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.hostFrom) || (self.connection.hostFrom.name != '' && self.connection.hostFrom.key != ''))",message="hostFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.portFrom) || (self.connection.portFrom.name != '' && self.connection.portFrom.key != ''))",message="portFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.databaseFrom) || (self.connection.databaseFrom.name != '' && self.connection.databaseFrom.key != ''))",message="databaseFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.usernameFrom) || (self.connection.usernameFrom.name != '' && self.connection.usernameFrom.key != ''))",message="usernameFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.passwordFrom) || (self.connection.passwordFrom.name != '' && self.connection.passwordFrom.key != ''))",message="passwordFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelFrom) || (self.sshTunnelFrom.name != '' && self.sshTunnelFrom.key != '')",message="sshTunnelFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPasswordFrom) || (self.sshTunnelPasswordFrom.name != '' && self.sshTunnelPasswordFrom.key != '')",message="sshTunnelPasswordFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyFrom) || (self.sshTunnelPrivateKeyFrom.name != '' && self.sshTunnelPrivateKeyFrom.key != '')",message="sshTunnelPrivateKeyFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyPasswordFrom) || (self.sshTunnelPrivateKeyPasswordFrom.name != '' && self.sshTunnelPrivateKeyPasswordFrom.key != '')",message="sshTunnelPrivateKeyPasswordFrom Secret name and key must be non-empty"
 type SupersetDatabaseSpec struct {
-	// SupersetRef identifies the Superset this database is imported into.
-	SupersetRef *SupersetRef `json:"supersetRef"`
-
-	// DeletionPolicy controls whether the Superset-side database is retained or
-	// removed when this CR is deleted. Defaults to Retain.
-	// +kubebuilder:default="Retain"
-	// +optional
-	DeletionPolicy DeletionPolicy `json:"deletionPolicy,omitempty"`
-
-	// Name is the display name of this database connection in Superset.
+	// SupersetRef identifies the Superset instance that receives this database.
+	SupersetRef SupersetRef `json:"supersetRef"`
+	// APIAuth contains Secret references for Superset REST API authentication.
+	APIAuth SupersetAPIAuthSpec `json:"apiAuth"`
+	// Name is the database display name in Superset.
+	// +kubebuilder:validation:MinLength=1
 	Name string `json:"name"`
-
-	// Engine identifies the database dialect used to build the connection.
+	// Engine is the SQLAlchemy dialect (for example postgresql or mysql+pymysql).
+	// Required when uriFrom supplies a full URI.
 	// +optional
-	Engine string `json:"engine"`
-
-	// HostPortUserPassword holds the structured connection details (host, port,
-	// database, username, password) and their Secret references.
-	HostPortUserPassword *ConnectionSpec `json:"hostPortUserPassword,omitempty"`
-
-	// UUID is the Superset-side identity of this database. When set, the import
-	// updates the existing Superset object with this UUID. When omitted, a new
-	// Superset object is created instead.
+	Engine *string `json:"engine,omitempty"`
+	// Connection supplies structured database connection settings.
+	// Mutually exclusive with uriFrom.
 	// +optional
-	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="uuid is immutable"
-	UUID *string `json:"uuid,omitempty"`
-
-	// EncryptedExtra is Superset's inline encrypted_extra payload for this database
-	// (engine-specific credentials such as BigQuery/Snowflake key-pair auth).
-	EncryptedExtra *string `json:"encryptedExtra,omitempty"`
-
-	// EncryptedExtraFrom references a Secret key holding the encrypted_extra payload.
-	// Mutually exclusive with EncryptedExtra.
-	EncryptedExtraFrom *corev1.SecretKeySelector `json:"encryptedExtraFrom,omitempty"`
-
-	// SshTunnel is inline SSH tunnel configuration for reaching the database.
-	SshTunnel *string `json:"sshTunnel,omitempty"`
-
-	// SshTunnelFrom references a Secret key holding the SSH tunnel configuration.
-	// Mutually exclusive with SshTunnel.
+	Connection *ConnectionSpec `json:"connection,omitempty"`
+	// URIFrom references a Secret key containing the complete SQLAlchemy URI.
+	// Plaintext URI values are intentionally unsupported.
 	// +optional
-	SshTunnelFrom *corev1.SecretKeySelector `json:"sshTunnelFrom,omitempty"`
-
-	// Below are various security flags (Each flag and its *From selector are mutually exclusive).
-
-	// AllowDml permits write statements (INSERT/UPDATE/DELETE) from SQL Lab on this
-	// database. When unset, Superset's default behavior applies.
+	URIFrom *corev1.SecretKeySelector `json:"uriFrom,omitempty"`
+	// EncryptedExtraFrom maps encrypted_extra fields to Secret keys.
+	// Requires Superset 6.1.0 or later.
+	// +optional
+	EncryptedExtraFrom []SecretJSONPathSpec `json:"encryptedExtraFrom,omitempty"`
+	// SSHTunnelFrom references the serialized SSH tunnel configuration.
+	// +optional
+	SSHTunnelFrom *corev1.SecretKeySelector `json:"sshTunnelFrom,omitempty"`
+	// SSHTunnelPasswordFrom supplies the SSH tunnel password.
+	// +optional
+	SSHTunnelPasswordFrom *corev1.SecretKeySelector `json:"sshTunnelPasswordFrom,omitempty"`
+	// SSHTunnelPrivateKeyFrom supplies the SSH private key.
+	// +optional
+	SSHTunnelPrivateKeyFrom *corev1.SecretKeySelector `json:"sshTunnelPrivateKeyFrom,omitempty"`
+	// SSHTunnelPrivateKeyPasswordFrom supplies the private key password.
+	// +optional
+	SSHTunnelPrivateKeyPasswordFrom *corev1.SecretKeySelector `json:"sshTunnelPrivateKeyPasswordFrom,omitempty"`
+	// AllowDml permits write statements from SQL Lab.
 	// +optional
 	AllowDml *bool `json:"allowDml,omitempty"`
-
-	// FileUpload permits uploading data files (CSV/Excel) to this database.
+	// FileUpload permits file uploads to this database.
 	// +optional
 	FileUpload *bool `json:"fileUpload,omitempty"`
-
-	// ExposeInSqllab makes this database selectable in SQL Lab.
+	// ExposeInSqllab makes the database selectable in SQL Lab.
 	// +optional
 	ExposeInSqllab *bool `json:"exposeInSqlLab,omitempty"`
-
-	// ImpersonateUser runs queries as the logged-in Superset user rather than the
-	// connection user. Only applicable where the database supports impersonation.
+	// ImpersonateUser enables user impersonation where supported.
 	// +optional
 	ImpersonateUser *bool `json:"impersonateUser,omitempty"`
+	// DeletionPolicy is Retain: deleting this CR leaves the Superset asset intact.
+	// +kubebuilder:default=Retain
+	// +optional
+	DeletionPolicy DeletionPolicy `json:"deletionPolicy,omitempty"`
 }
 
-// SupersetDatabaseStatus defines the observed state of a managed Superset database.
+// SupersetDatabaseStatus is the observed state of a database import.
 type SupersetDatabaseStatus struct {
-
-	// If spec.uuid is provided, this will be the same as spec.uuid. Otherwise, this will be the UUID assigned by Superset.
+	// UUID is generated by the operator and remains stable across retries.
+	// +optional
 	UUID *string `json:"uuid,omitempty"`
-
+	// ObservedGeneration is the latest spec generation processed.
+	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-
-	// ExternalManagement reports whether the object is marked externally managed in
-	// Superset, which hides edit controls in the UI.
-	ExternalManagement *bool `json:"externalManagement,omitempty"`
-
-	// ExternalUrl is the external_url recorded on the Superset object.
-	ExternalUrl *string `json:"externalUrl,omitempty"`
-
-	// Conditions give a detailed breakdown of resource state via standard fields
-	// (Type, Status, Reason, etc.). Reveals object status and potential issues.
+	// Checksum identifies the successfully imported configuration.
+	// +optional
+	Checksum string `json:"checksum,omitempty"`
+	// JobName is the stable import Job name currently being tracked.
+	// +optional
+	JobName string `json:"jobName,omitempty"`
+	// JobUID prevents confusing a retry with an older Job of the same name.
+	// +optional
+	JobUID string `json:"jobUID,omitempty"`
+	// RetryCount is the number of failed import attempts for the current spec.
+	// +optional
+	RetryCount int32 `json:"retryCount,omitempty"`
+	// Conditions describe import availability and errors.
+	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-
-// SupersetDatabase is a database connection managed in a Superset instance.
+// +kubebuilder:printcolumn:name="Available",type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
+// SupersetDatabase describes a database asset managed in a Superset instance.
 type SupersetDatabase struct {
-	metav1.TypeMeta   `json:",inline"`
+	metav1.TypeMeta `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-
-	// Spec defines the desired state of the database connection.
 	Spec SupersetDatabaseSpec `json:"spec,omitempty"`
-
-	// Status is the observed state of the database connection.
 	Status SupersetDatabaseStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
-
-// SupersetDatabaseList contains a list of SupersetDatabase.
+// SupersetDatabaseList contains SupersetDatabase resources.
 type SupersetDatabaseList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items           []SupersetDatabase `json:"items"`
+	Items []SupersetDatabase `json:"items"`
 }
