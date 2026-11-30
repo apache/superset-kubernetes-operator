@@ -57,7 +57,6 @@ type importJobConfig struct {
 	ParentName string
 	Kind string
 	Checksum string
-	RetryFailed bool
 	Settings map[string]string
 	Secrets map[string]*corev1.SecretKeySelector
 }
@@ -112,6 +111,7 @@ func ensureImportJob(ctx context.Context, c client.Client, scheme *runtime.Schem
 		return job, importJobCreated, nil
 	}
 	if err != nil { return nil, "", fmt.Errorf("get import Job: %w", err) }
+	if job.DeletionTimestamp != nil { return job, importJobStale, nil }
 	if job.Annotations["superset.apache.org/import-checksum"] != cfg.Checksum {
 		if job.DeletionTimestamp == nil {
 			policy := metav1.DeletePropagationForeground
@@ -123,11 +123,6 @@ func ensureImportJob(ctx context.Context, c client.Client, scheme *runtime.Schem
 		switch condition.Type {
 		case batchv1.JobComplete: return job, importJobSucceeded, nil
 		case batchv1.JobFailed:
-			if cfg.RetryFailed && job.DeletionTimestamp == nil {
-				policy := metav1.DeletePropagationForeground
-				if err := c.Delete(ctx, job, &client.DeleteOptions{PropagationPolicy: &policy}); err != nil && !apierrors.IsNotFound(err) { return nil, "", fmt.Errorf("delete failed import Job for retry: %w", err) }
-				return job, importJobStale, nil
-			}
 			return job, importJobFailed, nil
 		}
 	}
