@@ -10,6 +10,18 @@ Package v1alpha1 contains API Schema definitions for the superset v1alpha1 API g
 
 ### Resource Types
 - [Superset](#superset)
+- [SupersetDatabase](#supersetdatabase)
+- [SupersetDataset](#supersetdataset)
+
+#### SupersetDatabase
+
+`SupersetDatabase` imports a database asset into the referenced Superset instance. Set `spec.apiAuth.usernameFrom` and `passwordFrom` to Secret selectors. Set `spec.name`, `spec.engine`, and exactly one of `spec.connection` or `spec.uriFrom`. `uriFrom` requires an explicit engine. Passwords and complete SQLAlchemy URIs must be Secret-backed. The controller generates the asset UUID and records it in `status.uuid`. `deletionPolicy` is `Retain` and leaves the Superset asset in place after this Kubernetes resource is deleted.
+
+#### SupersetDataset
+
+`SupersetDataset` imports a physical table or SQL dataset into the referenced Superset instance. It requires `spec.supersetRef`, `spec.databaseRef`, `spec.tableName`, and the API authentication Secret selectors. `spec.sql` is optional and can be used with `tableName` for a virtual dataset. The controller generates the asset UUID and records it in `status.uuid`. Deletion retains the Superset asset.
+
+Both resources report import progress through the standard `Available` condition and track the observed generation, import checksum, Job identity, and retry count in status. Refer to the [database and dataset import guide](../user-guide/configuration.md#importing-databases-and-datasets) for examples and security requirements.
 
 
 
