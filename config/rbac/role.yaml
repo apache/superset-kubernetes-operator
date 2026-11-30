@@ -140,3 +140,21 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - superset.apache.org
+  resources:
+  - supersetdatabases
+  - supersetdatasets
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - superset.apache.org
+  resources:
+  - supersetdatabases/status
+  - supersetdatasets/status
+  verbs:
+  - get
+  - patch
+  - update
