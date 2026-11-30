@@ -13,16 +13,6 @@ Package v1alpha1 contains API Schema definitions for the superset v1alpha1 API g
 - [SupersetDatabase](#supersetdatabase)
 - [SupersetDataset](#supersetdataset)
 
-#### SupersetDatabase
-
-`SupersetDatabase` imports a database asset into the referenced Superset instance. Set `spec.apiAuth.usernameFrom` and `passwordFrom` to Secret selectors. Set `spec.name`, `spec.engine`, and exactly one of `spec.connection` or `spec.uriFrom`. `uriFrom` requires an explicit engine. Passwords and complete SQLAlchemy URIs must be Secret-backed. The controller generates the asset UUID and records it in `status.uuid`. `deletionPolicy` is `Retain` and leaves the Superset asset in place after this Kubernetes resource is deleted.
-
-#### SupersetDataset
-
-`SupersetDataset` imports a physical table or SQL dataset into the referenced Superset instance. It requires `spec.supersetRef`, `spec.databaseRef`, `spec.tableName`, and the API authentication Secret selectors. `spec.sql` is optional and can be used with `tableName` for a virtual dataset. The controller generates the asset UUID and records it in `status.uuid`. Deletion retains the Superset asset.
-
-Both resources report import progress through the standard `Available` condition and track the observed generation, import checksum, Job identity, and retry count in status. Refer to the [database and dataset import guide](../user-guide/configuration.md#importing-databases-and-datasets) for examples and security requirements.
-
 
 
 #### AdminUserSpec
@@ -347,6 +337,35 @@ _Appears in:_
 | `mcpServer` _[ComponentRefStatus](#componentrefstatus)_ | MCP server status. |  | Optional: \{\} <br /> |
 
 
+#### ConnectionSpec
+
+
+
+ConnectionSpec is an extract of the following fields from Metastore: Host,
+Port, Username, Password and corresponding secret refs.
+
+
+
+_Appears in:_
+- [MetastoreSpec](#metastorespec)
+- [SeedSourceSpec](#seedsourcespec)
+- [SupersetDatabaseSpec](#supersetdatabasespec)
+- [ValkeySpec](#valkeyspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `host` _string_ | The database hostname. |  | MinLength: 1 <br />Optional: \{\} <br /> |
+| `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database hostname. Mutually exclusive with Host. |  | Optional: \{\} <br /> |
+| `port` _integer_ | Database port, defaults per type (metastore.type in the case of SeedSourceSpec) (5432 for PostgreSQL, 3306 for MySQL) when Port and PortFrom are unset. |  | Optional: \{\} <br /> |
+| `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database port as a decimal string. Mutually exclusive with Port. |  | Optional: \{\} <br /> |
+| `database` _string_ | The database name to connect to. |  | MinLength: 1 <br />Optional: \{\} <br /> |
+| `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database name. Mutually exclusive with Database. |  | Optional: \{\} <br /> |
+| `username` _string_ | The database username. |  | MinLength: 1 <br />Optional: \{\} <br /> |
+| `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database username. Mutually exclusive with Username. |  | Optional: \{\} <br /> |
+| `password` _string_ | The database password. In Staging or Production, CRD validation rejects plain text passwords — use passwordFrom to reference a Kubernetes Secret. |  | Optional: \{\} <br /> |
+| `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database password. Mutually exclusive with Password. |  | Optional: \{\} <br /> |
+
+
 #### ContainerImageSpec
 
 
@@ -413,6 +432,24 @@ _Appears in:_
 | --- | --- |
 | `PostgreSQL` | DatabaseTypePostgreSQL selects PostgreSQL. |
 | `MySQL` | DatabaseTypeMySQL selects MySQL. |
+
+
+#### DeletionPolicy
+
+_Underlying type:_ _string_
+
+DeletionPolicy controls what happens to the corresponding Superset object when its CR is deleted.
+
+_Validation:_
+- Enum: [Retain]
+
+_Appears in:_
+- [SupersetDatabaseSpec](#supersetdatabasespec)
+- [SupersetDatasetSpec](#supersetdatasetspec)
+
+| Field | Description |
+| --- | --- |
+| `Retain` | DeletionPolicyRetain leaves the Superset-side object untouched when the CR is deleted. |
 
 
 #### DeploymentTemplate
@@ -827,6 +864,7 @@ _Appears in:_
 | `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database username. Mutually exclusive with username. |  | Optional: \{\} <br /> |
 | `password` _string_ | Database password. In Staging or Production, CRD validation rejects plain text passwords — use passwordFrom to reference a Kubernetes Secret. |  | Optional: \{\} <br /> |
 | `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database password. Mutually exclusive with password. |  | Optional: \{\} <br /> |
+| `connection` _[ConnectionSpec](#connectionspec)_ | Common Connection configuration elements currently includes (Host, Port, Database, Username, Password) |  | Optional: \{\} <br /> |
 | `createDatabase` _boolean_ | CreateDatabase, when true, instructs the operator to attach a one-shot init container to the migrate Job that issues `CREATE DATABASE` against the server before `superset db upgrade` runs. Existing databases are detected and the step becomes a no-op. Requires the configured metastore user to hold CREATEDB (PostgreSQL) or CREATE (MySQL) privilege on the server. Only valid with structured metastore (host, database, and username, supplied literally or through their From selectors); rejected when uri or uriFrom is set. |  | Optional: \{\} <br /> |
 
 
@@ -1157,6 +1195,23 @@ _Appears in:_
 | `cronSchedule` _string_ | CronSchedule is a cron expression that triggers periodic re-execution of this task and all downstream tasks. When the clock crosses a cron boundary, the task checksum changes and the lifecycle pipeline re-runs. Uses standard cron syntax with 5 to 7 whitespace-separated fields: the 5-field form is "minute hour day-of-month month day-of-week"; an optional leading seconds field and/or trailing year field extend it to 6 or 7 fields. Examples: "0 2 * * *" (daily 2 AM UTC), "0 */6 * * *" (every 6 hours), "30 1 * * 1" (Mondays 1:30 AM UTC), "*/30 * * * * *" (every 30 seconds). Predefined schedules (e.g. "@daily") are not accepted; use an explicit field form. Pattern validation rejects only malformed *shape* at admission (e.g. fewer than five or more than seven fields, disallowed characters); out-of-range values like "99 99 99 99 99" still pass admission and are caught by the runtime parser, which blocks the lifecycle pipeline with an InvalidCronSchedule condition until the expression is corrected. |  | MaxLength: 256 <br />MinLength: 9 <br />Pattern: `^[A-Za-z0-9*/,?-]+(\s+[A-Za-z0-9*/,?-]+)\{4,6\}$` <br />Optional: \{\} <br /> |
 
 
+#### SecretJSONPathSpec
+
+
+
+SecretJSONPathSpec maps a Superset JSONPath to a Secret value.
+
+
+
+_Appears in:_
+- [SupersetDatabaseSpec](#supersetdatabasespec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `jsonPath` _string_ | JSONPath is the path in the imported asset (for example $.parameters). |  | MinLength: 1 Pattern: `^\$([.][A-Za-z_][A-Za-z0-9_]*\|\[[^]]+\])*$` <br /> |
+| `valueFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | ValueFrom references the secret value to inject at JSONPath. |  |  |
+
+
 #### SeedSourceSpec
 
 
@@ -1171,6 +1226,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
+| `type` _string_ | Database type: PostgreSQL (default) or MySQL. | PostgreSQL | Enum: [PostgreSQL MySQL] <br />Optional: \{\} <br /> |
+| `connection` _[ConnectionSpec](#connectionspec)_ | Connection specification, includes host, port, database, username and password |  | Optional: \{\} <br /> |
 | `host` _string_ | Source database hostname. Mutually exclusive with hostFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
 | `port` _integer_ | Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
@@ -1271,6 +1328,178 @@ Superset is the top-level resource representing a complete Superset deployment.
 | `status` _[SupersetStatus](#supersetstatus)_ |  |  |  |
 
 
+#### SupersetAPIAuthSpec
+
+
+
+SupersetAPIAuthSpec contains credentials used only to authenticate to the
+Superset REST API. Both values must be supplied through Kubernetes Secrets.
+
+
+
+_Appears in:_
+- [SupersetDatabaseSpec](#supersetdatabasespec)
+- [SupersetDatasetSpec](#supersetdatasetspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | UsernameFrom references the Superset API username. |  |  |
+| `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | PasswordFrom references the Superset API password. |  |  |
+
+
+#### SupersetDatabase
+
+
+
+SupersetDatabase describes a database asset managed in a Superset instance.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `superset.apache.org/v1alpha1` | | |
+| `kind` _string_ | `SupersetDatabase` | | |
+| `metadata` _[ObjectMeta](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#ObjectMeta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[SupersetDatabaseSpec](#supersetdatabasespec)_ |  |  |  |
+| `status` _[SupersetDatabaseStatus](#supersetdatabasestatus)_ |  |  |  |
+
+
+#### SupersetDatabaseRef
+
+
+
+SupersetDatabaseRef references a SupersetDatabase resource in the same namespace.
+
+
+
+_Appears in:_
+- [SupersetDatasetSpec](#supersetdatasetspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the target SupersetDatabase CR. |  | MinLength: 1 <br /> |
+
+
+#### SupersetDatabaseSpec
+
+
+
+SupersetDatabaseSpec defines a database asset imported into Superset.
+
+
+
+_Appears in:_
+- [SupersetDatabase](#supersetdatabase)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `supersetRef` _[SupersetRef](#supersetref)_ | SupersetRef identifies the Superset instance that receives this database. |  |  |
+| `apiAuth` _[SupersetAPIAuthSpec](#supersetapiauthspec)_ | APIAuth contains Secret references for Superset REST API authentication. |  |  |
+| `name` _string_ | Name is the database display name in Superset. |  | MinLength: 1 <br /> |
+| `engine` _string_ | Engine is the SQLAlchemy dialect (for example postgresql or mysql+pymysql). Required when uriFrom supplies a full URI. |  | Optional: \{\} <br /> |
+| `connection` _[ConnectionSpec](#connectionspec)_ | Connection supplies structured database connection settings. Mutually exclusive with uriFrom. |  | Optional: \{\} <br /> |
+| `uriFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | URIFrom references a Secret key containing the complete SQLAlchemy URI. Plaintext URI values are intentionally unsupported. |  | Optional: \{\} <br /> |
+| `encryptedExtraFrom` _[SecretJSONPathSpec](#secretjsonpathspec) array_ | EncryptedExtraFrom maps encrypted_extra fields to Secret keys. Requires Superset 6.1.0 or later. |  | Optional: \{\} <br /> |
+| `sshTunnelFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | SSHTunnelFrom references the serialized SSH tunnel configuration. |  | Optional: \{\} <br /> |
+| `sshTunnelPasswordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | SSHTunnelPasswordFrom supplies the SSH tunnel password. |  | Optional: \{\} <br /> |
+| `sshTunnelPrivateKeyFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | SSHTunnelPrivateKeyFrom supplies the SSH private key. |  | Optional: \{\} <br /> |
+| `sshTunnelPrivateKeyPasswordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | SSHTunnelPrivateKeyPasswordFrom supplies the private key password. |  | Optional: \{\} <br /> |
+| `allowDml` _boolean_ | AllowDml permits write statements from SQL Lab. |  | Optional: \{\} <br /> |
+| `fileUpload` _boolean_ | FileUpload permits file uploads to this database. |  | Optional: \{\} <br /> |
+| `exposeInSqlLab` _boolean_ | ExposeInSqllab makes the database selectable in SQL Lab. |  | Optional: \{\} <br /> |
+| `impersonateUser` _boolean_ | ImpersonateUser enables user impersonation where supported. |  | Optional: \{\} <br /> |
+| `deletionPolicy` _[DeletionPolicy](#deletionpolicy)_ | DeletionPolicy is Retain: deleting this CR leaves the Superset asset intact. | Retain | Enum: [Retain] <br />Optional: \{\} <br /> |
+
+
+#### SupersetDatabaseStatus
+
+
+
+SupersetDatabaseStatus is the observed state of a database import.
+
+
+
+_Appears in:_
+- [SupersetDatabase](#supersetdatabase)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `uuid` _string_ | UUID is generated by the operator and remains stable across retries. |  | Optional: \{\} <br /> |
+| `observedGeneration` _integer_ | ObservedGeneration is the latest spec generation processed. |  | Optional: \{\} <br /> |
+| `checksum` _string_ | Checksum identifies the configuration currently being imported or last imported successfully. |  | Optional: \{\} <br /> |
+| `jobName` _string_ | JobName is the stable import Job name currently being tracked. |  | Optional: \{\} <br /> |
+| `jobUID` _string_ | JobUID prevents confusing a retry with an older Job of the same name. |  | Optional: \{\} <br /> |
+| `retryCount` _integer_ | RetryCount is the number of failed import attempts for the current spec. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ | Conditions describe import availability and errors. |  | Optional: \{\} <br /> |
+
+
+#### SupersetDataset
+
+
+
+SupersetDataset describes a dataset asset managed in Superset.
+
+
+
+
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `apiVersion` _string_ | `superset.apache.org/v1alpha1` | | |
+| `kind` _string_ | `SupersetDataset` | | |
+| `metadata` _[ObjectMeta](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#ObjectMeta)_ | Refer to Kubernetes API documentation for fields of `metadata`. |  |  |
+| `spec` _[SupersetDatasetSpec](#supersetdatasetspec)_ |  |  |  |
+| `status` _[SupersetDatasetStatus](#supersetdatasetstatus)_ |  |  |  |
+
+
+#### SupersetDatasetSpec
+
+
+
+SupersetDatasetSpec defines a dataset asset imported into Superset.
+
+
+
+_Appears in:_
+- [SupersetDataset](#supersetdataset)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `supersetRef` _[SupersetRef](#supersetref)_ | SupersetRef identifies the Superset instance that receives this dataset. |  |  |
+| `databaseRef` _[SupersetDatabaseRef](#supersetdatabaseref)_ | DatabaseRef identifies the imported SupersetDatabase resource. |  |  |
+| `apiAuth` _[SupersetAPIAuthSpec](#supersetapiauthspec)_ | APIAuth contains Secret references for Superset REST API authentication. |  |  |
+| `tableName` _string_ | TableName is the table name registered as a dataset in Superset. |  | MinLength: 1 <br /> |
+| `sql` _string_ | SQL defines a virtual dataset query. Omit it for a physical table. |  | Optional: \{\} <br /> |
+| `schema` _string_ | Schema identifies the table schema. |  | Optional: \{\} <br /> |
+| `catalog` _string_ | Catalog identifies the table catalog when supported by the database. |  | Optional: \{\} <br /> |
+| `extra` _string_ | Extra contains supported Superset dataset metadata and options. |  | Optional: \{\} <br /> |
+| `deletionPolicy` _[DeletionPolicy](#deletionpolicy)_ | DeletionPolicy is Retain: deleting this CR leaves the Superset asset intact. | Retain | Enum: [Retain] <br />Optional: \{\} <br /> |
+
+
+#### SupersetDatasetStatus
+
+
+
+SupersetDatasetStatus is the observed state of a dataset import.
+
+
+
+_Appears in:_
+- [SupersetDataset](#supersetdataset)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `uuid` _string_ | UUID is generated by the operator and remains stable across retries. |  | Optional: \{\} <br /> |
+| `observedGeneration` _integer_ | ObservedGeneration is the latest spec generation processed. |  | Optional: \{\} <br /> |
+| `checksum` _string_ | Checksum identifies the configuration currently being imported or last imported successfully. |  | Optional: \{\} <br /> |
+| `jobName` _string_ | JobName is the stable import Job name currently being tracked. |  | Optional: \{\} <br /> |
+| `jobUID` _string_ | JobUID prevents confusing a retry with an older Job of the same name. |  | Optional: \{\} <br /> |
+| `retryCount` _integer_ | RetryCount is the number of failed import attempts for the current spec. |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ | Conditions describe import availability and errors. |  | Optional: \{\} <br /> |
+
+
 #### SupersetPhase
 
 _Underlying type:_ _string_
@@ -1292,6 +1521,23 @@ _Appears in:_
 | `Suspended` | SupersetPhaseSuspended means reconciliation is suspended. |
 | `Blocked` | SupersetPhaseBlocked means a lifecycle task failed and blocks progress. |
 | `AwaitingApproval` | SupersetPhaseAwaitingApproval means a supervised upgrade is waiting for approval. |
+
+
+#### SupersetRef
+
+
+
+SupersetRef references a Superset resource in the same namespace
+
+
+
+_Appears in:_
+- [SupersetDatabaseSpec](#supersetdatabasespec)
+- [SupersetDatasetSpec](#supersetdatasetspec)
+
+| Field | Description | Default | Validation |
+| --- | --- | --- | --- |
+| `name` _string_ | Name of the target Superset CR. |  | MinLength: 1 <br /> |
 
 
 #### SupersetSpec
