@@ -1082,6 +1082,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#loglevel" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LogLevel
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#maintenancepagespec" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2133,6 +2144,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#loglevel" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        LogLevel
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#maintenancepagespec" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -2759,6 +2781,12 @@ replicas field, no autoscaling, and no PodDisruptionBudget by design.</p>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
+</tr>
+<tr>
 <td><code>sqlaEngineOptions</code> <em><a href="#sqlalchemyengineoptionsspec">SQLAlchemyEngineOptionsSpec</a></em></td>
 <td>Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely).</td>
 <td></td>
@@ -2835,6 +2863,12 @@ replicas field, no autoscaling, and no PodDisruptionBudget by design.</p>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
+</tr>
+<tr>
 <td><code>service</code> <em><a href="#componentservicespec">ComponentServiceSpec</a></em></td>
 <td>Service configuration (type, port, annotations).</td>
 <td></td>
@@ -2909,6 +2943,12 @@ replicas field, no autoscaling, and no PodDisruptionBudget by design.</p>
 <td>Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component.</td>
 <td></td>
 <td>Optional: {} <br /></td>
+</tr>
+<tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>celery</code> <em><a href="#celeryworkerprocessspec">CeleryWorkerProcessSpec</a></em></td>
@@ -4038,6 +4078,12 @@ and application initialization tasks.</p>
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Log level for all lifecycle tasks. Overrides spec.logLevel. A changed level applies on each task's next run; it does not re-run tasks.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
+</tr>
+<tr>
 <td><code>maintenancePage</code> <em><a href="#maintenancepagespec">MaintenancePageSpec</a></em></td>
 <td>MaintenancePage configures a lightweight maintenance page served during lifecycle drain and task execution. Presence enables the feature when a drain will actually run and an existing web-server workload is present. In managed mode (no image override), an nginx:alpine container serves a default or custom HTML page. In custom mode (image set), the user's image handles serving, and content fields are passed as env vars.</td>
 <td></td>
@@ -4130,6 +4176,50 @@ and application initialization tasks.</p>
 <td>Upgrade context (populated during active upgrade).</td>
 <td></td>
 <td>Optional: {} <br /></td>
+</tr>
+</tbody>
+</table>
+<h4 id="loglevel">LogLevel<a class="headerlink" href="#loglevel" title="Permanent link">&para;</a></h4>
+<p><em>Underlying type:</em> <em>string</em></p>
+<p>LogLevel is the Superset application log level. The operator maps it onto
+each Python component's logging mechanism.</p>
+<p><em>Validation:</em>
+- Enum: [debug info warning error critical]</p>
+<p><em>Appears in:</em>
+- <a href="#celerybeatcomponentspec">CeleryBeatComponentSpec</a>
+- <a href="#celeryflowercomponentspec">CeleryFlowerComponentSpec</a>
+- <a href="#celeryworkercomponentspec">CeleryWorkerComponentSpec</a>
+- <a href="#lifecyclespec">LifecycleSpec</a>
+- <a href="#mcpservercomponentspec">McpServerComponentSpec</a>
+- <a href="#supersetspec">SupersetSpec</a>
+- <a href="#webservercomponentspec">WebServerComponentSpec</a></p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>critical</code></td>
+<td>Output critical errors only.</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>Output errors and above.</td>
+</tr>
+<tr>
+<td><code>warning</code></td>
+<td>Output warnings and above.</td>
+</tr>
+<tr>
+<td><code>info</code></td>
+<td>Output informational logs and above (default).</td>
+</tr>
+<tr>
+<td><code>debug</code></td>
+<td>Enables debug logs and above.</td>
 </tr>
 </tbody>
 </table>
@@ -4264,6 +4354,12 @@ Supports two modes:
 <td>Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component.</td>
 <td></td>
 <td>Optional: {} <br /></td>
+</tr>
+<tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>service</code> <em><a href="#componentservicespec">ComponentServiceSpec</a></em></td>
@@ -5514,6 +5610,12 @@ Triggers on source config changes and the trigger field (inherited from BaseTask
 <td>Optional: {} <br /></td>
 </tr>
 <tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level inherited by the Python components and lifecycle tasks. Per-component and lifecycle logLevel override it. Defaults to info when unset. The websocket server ignores it; set its level in websocketServer.config.logLevel.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
+</tr>
+<tr>
 <td><code>webServer</code> <em><a href="#webservercomponentspec">WebServerComponentSpec</a></em></td>
 <td>Web server (gunicorn) component. Presence enables it; absence disables.</td>
 <td></td>
@@ -6190,6 +6292,12 @@ are enabled with sensible defaults — only host or hostFrom is required.</p>
 <td>Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component.</td>
 <td></td>
 <td>Optional: {} <br /></td>
+</tr>
+<tr>
+<td><code>logLevel</code> <em><a href="#loglevel">LogLevel</a></em></td>
+<td>Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set.</td>
+<td></td>
+<td>Enum: [debug info warning error critical] <br />Optional: {} <br /></td>
 </tr>
 <tr>
 <td><code>service</code> <em><a href="#componentservicespec">ComponentServiceSpec</a></em></td>
