@@ -23,10 +23,17 @@ This page tracks notable changes in Apache Superset Kubernetes Operator releases
 
 ## Unreleased
 
+### Added
+
+- **App log level.** A new `logLevel` field (`debug`, `info`, `warning`, `error` or `critical`) sets the Superset application log level. Set it at the top level for every Python component and lifecycle task, per component on `webServer`, `celeryWorker`, `celeryBeat`, `celeryFlower` and `mcpServer`, or once for all lifecycle tasks with `lifecycle.logLevel`, and it defaults to `info`. Changing it restarts only the components that use the new level and doesn't rerun lifecycle tasks; a new lifecycle level applies the next time a task runs. The websocket server and Gunicorn keep their own settings, `websocketServer.config.logLevel` and `webServer.gunicorn.logLevel`. See [Log Levels](../user-guide/configuration.md#log-levels) ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
+- **`DebugLogging` condition.** When a resolved `logLevel` is `debug` and `environment` isn't `Development`, the Superset status gets a `DebugLogging` condition that lists the affected components, and the operator emits one Warning Event. The condition is removed when debug is turned off and doesn't affect `Ready` or `Available`. Only the typed `logLevel` fields are checked, not a `LOG_LEVEL` set in `config`. See [Debug Logging Outside Development](../user-guide/configuration.md#debug-logging-outside-development) ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
+
 ### Changed
 
 - The Helm chart now documents its `nameOverride` and `fullnameOverride` values, and `image.pullPolicy` defaults to unset so the Kubernetes default applies. Rendered pull behavior is unchanged for the default image tag ([#531](https://github.com/apache/superset-kubernetes-operator/pull/531), [@villebro](https://github.com/villebro)).
 - The operator's RBAC no longer grants `update` and `patch` on Jobs. Lifecycle task Jobs are only ever created and deleted, so the manager role (Kustomize and Helm) now requests just `get`, `list`, `watch`, `create` and `delete` ([#524](https://github.com/apache/superset-kubernetes-operator/pull/524), [@villebro](https://github.com/villebro)).
+- **Celery worker and Beat log at `info` by default.** They used to run at Celery's own default of `warning`, and now run at the resolved `logLevel` (default `info`), so they produce more log output. Set `logLevel: warning` on `celeryWorker` and `celeryBeat`, or at the top level, to keep the previous volume. A custom `command` is unchanged and must pass `--loglevel` itself ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
+- Every rendered `superset_config.py` now sets `LOG_LEVEL`, so upgrading the operator rolls every Python component once and reruns the `init` lifecycle task once ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
 
 ### Fixed
 
