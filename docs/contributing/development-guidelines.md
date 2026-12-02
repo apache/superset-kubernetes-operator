@@ -28,7 +28,7 @@ See [Architecture](../architecture/overview.md) for the structural overview (CRD
 
 - **Single public CRD**: `Superset` resolves shared spec (top-level + per-component) into parent-owned Kubernetes resources
 - **6 deployment components + lifecycle tasks**: web server, Celery worker, Celery beat, Flower, websocket, MCP, and task Jobs for seed/migrate/rotate/init
-- **Pure Go packages** (no controller-runtime dependency and no logging, enforced by [lint](#linting)): `internal/resolution/` (spec flattening), `internal/config/` (Python rendering), `internal/common/` (shared types), `internal/schedule/` (cron tick computation)
+- **Pure Go packages** (no controller-runtime dependency and no logging, enforced by [lint](#linting)): `api/v1alpha1/` (CRD types), `internal/resolution/` (spec flattening), `internal/config/` (Python rendering), `internal/common/` (shared types), `internal/schedule/` (cron tick computation)
 - **Parent resolves and executes**: All layering, lifecycle orchestration, resource reconciliation, and status projection live in the parent controller
 
 ### Top-level defaults and per-component overrides

@@ -47,6 +47,7 @@ linters:
       rules:
         pure-packages:
           files:
+            - "**/api/v1alpha1/**"
             - "**/internal/resolution/**"
             - "**/internal/config/**"
             - "**/internal/common/**"
@@ -57,6 +58,10 @@ linters:
             - pkg: github.com/go-logr/logr
               desc: pure packages must not log; return an error to the caller and let internal/controller log it
             - pkg: log
+              desc: pure packages must not log; return an error to the caller and let internal/controller log it
+            - pkg: k8s.io/klog
+              desc: pure packages must not log; return an error to the caller and let internal/controller log it
+            - pkg: go.uber.org/zap
               desc: pure packages must not log; return an error to the caller and let internal/controller log it
         no-admission-webhooks:
           files:
