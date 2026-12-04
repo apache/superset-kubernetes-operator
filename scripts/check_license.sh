@@ -137,8 +137,8 @@ if test ! -z "$ERRORS"; then
     echo >&2 "$ERRORS"
     echo >&2
     echo >&2 "Add the Apache license header to each file above, using the comment form for its file type."
-    echo >&2 "Go files get it from 'make generate'; other types are covered in"
-    echo >&2 "docs/contributing/development-guidelines.md#license-headers."
+    echo >&2 "For Go files, copy the header from hack/boilerplate.go.txt ('make generate' adds it only to generated files);"
+    echo >&2 "other types are covered in docs/contributing/development-guidelines.md#license-headers."
     echo >&2 "If a file cannot carry a header (generated or binary), add its name to .rat-excludes instead."
     exit 1
 else
