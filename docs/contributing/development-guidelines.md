@@ -282,7 +282,7 @@ make check-license
 
 The script downloads the Rat jar to `${XDG_CACHE_HOME:-$HOME/.cache}/superset-kubernetes-operator/lib/` on first run. Rat checks every git-tracked file, including hidden directories such as `.github/` and `.devcontainer/`. Generated files (`config/crd/bases/`, `config/rbac/role.yaml`, and the Helm chart's CRD copies) are removed before the scan, and other files that can't carry a header are excluded by name via `.rat-excludes`. Files under `config/` other than those generated ones, including Operator SDK scaffolding, need the header.
 
-When adding new source files (`.go`, `.yaml`, `.sh`, `Dockerfile`, etc.), include the appropriate license header. Go files get this automatically from `hack/boilerplate.go.txt` when using `make generate`. For other file types, use the `#`-comment form:
+When adding new source files (`.go`, `.yaml`, `.sh`, `Dockerfile`, etc.), include the appropriate license header. For Go files, copy the header from `hack/boilerplate.go.txt`; `make generate` adds it only to the files it generates. For other file types, use the `#`-comment form:
 
 ```text
 # Licensed to the Apache Software Foundation (ASF) under one or more
