@@ -50,6 +50,7 @@ type componentAccessor struct {
 	sqlaEngineOptions   *supersetv1alpha1.SQLAlchemyEngineOptionsSpec
 	websocketConfig     *apiextensionsv1.JSON
 	websocketConfigFrom *corev1.SecretKeySelector
+	logLevel            *supersetv1alpha1.LogLevel
 }
 
 // componentDescriptor captures all per-component variation needed to reconcile
@@ -112,14 +113,14 @@ func warnEnvVarOverrides(ctx context.Context, tl *resolution.SharedInput, comp *
 	tlEnv := envFromPodTemplate(tl.PodTemplate)
 	for _, e := range tlEnv {
 		if opNames[e.Name] {
-			log.Info("operator env var overrides user-specified value", "var", e.Name, "source", "spec.podTemplate.container.env")
+			log.V(1).Info("Operator env var overrides user-specified value", "envVar", e.Name, "source", "spec.podTemplate.container.env")
 		}
 	}
 	if comp != nil {
 		compEnv := envFromPodTemplate(comp.PodTemplate)
 		for _, e := range compEnv {
 			if opNames[e.Name] {
-				log.Info("operator env var overrides user-specified value", "var", e.Name, "source", "component.podTemplate.container.env")
+				log.V(1).Info("Operator env var overrides user-specified value", "envVar", e.Name, "source", "component.podTemplate.container.env")
 			}
 		}
 	}
@@ -159,6 +160,7 @@ func (r *SupersetReconciler) reconcileComponent(
 	resourceBaseName := desiredResourceBaseName
 
 	comp := convertComponent(accessor)
+	logLevel := supersetconfig.ResolveLogLevel(accessor.logLevel, superset.Spec.LogLevel)
 
 	var renderedConfig string
 	var workloadChecksum string
@@ -196,7 +198,7 @@ func (r *SupersetReconciler) reconcileComponent(
 
 		renderedConfig = supersetconfig.RenderConfig(desc.componentType, compConfigInput)
 		secretEnvVars = collectSecretEnvVars(&superset.Spec, superset.Name)
-		operatorInjected = buildOperatorInjected(renderedConfig, bootstrapScript, resourceBaseName, superset.Spec.ForceReload, secretEnvVars)
+		operatorInjected = buildOperatorInjected(renderedConfig, bootstrapScript, resourceBaseName, superset.Spec.ForceReload, logLevel, secretEnvVars)
 		logf.FromContext(ctx).V(2).Info("Rendered component config",
 			"component", desc.componentType, "configBytes", len(renderedConfig), "envVars", len(secretEnvVars))
 
@@ -213,11 +215,14 @@ func (r *SupersetReconciler) reconcileComponent(
 			}
 		}
 
-		// Inject celery worker command.
+		// Inject celery worker command. Celery resets the root logger level
+		// when started, so the level must also be passed as --loglevel.
 		if desc.componentType == naming.ComponentCeleryWorker {
 			c := supersetconfig.ResolveCelery(accessor.celery)
 			if !c.Disabled {
-				injectCeleryCommand(comp, withBootstrapScript(c.Command(), bootstrapScript))
+				cmd := c.Command()
+				cmd = append(cmd, supersetconfig.CeleryLogLevelFlag(logLevel))
+				injectCeleryCommand(comp, withBootstrapScript(cmd, bootstrapScript))
 			}
 		}
 	} else {
@@ -267,6 +272,8 @@ func (r *SupersetReconciler) reconcileComponent(
 		})
 	}
 
+	appendLogLevelEnv(desc.componentType, logLevel, operatorInjected)
+
 	warnEnvVarOverrides(ctx, topLevel, comp, operatorInjected)
 
 	flat := resolution.ResolveComponentSpec(
@@ -291,6 +298,7 @@ func (r *SupersetReconciler) reconcileComponent(
 	if !ok {
 		return fmt.Errorf("missing resource config for %s", desc.componentType)
 	}
+	cfg.deployConfig.DefaultCommand = withCeleryDefaultLogLevel(desc.componentType, cfg.deployConfig.DefaultCommand, logLevel)
 	if desc.hasPythonConfig {
 		cfg.deployConfig.DefaultCommand = withBootstrapScript(
 			cfg.deployConfig.DefaultCommand,
@@ -299,7 +307,7 @@ func (r *SupersetReconciler) reconcileComponent(
 	}
 
 	// Flower serves under its URL prefix (--url_prefix), so its HTTP health
-	// endpoint lives at <prefix>/api/workers, not /api/workers. Build the probes
+	// endpoint lives at <prefix>/healthcheck, not /healthcheck. Build the probes
 	// from the same prefix used for the env var; otherwise the probe 404s and
 	// kubelet kills the (otherwise healthy) pod into CrashLoopBackOff.
 	applyFlowerProbes(desc.componentType, &cfg, accessor.service)
@@ -309,7 +317,7 @@ func (r *SupersetReconciler) reconcileComponent(
 }
 
 // applyFlowerProbes overrides the Celery Flower health probes so they target
-// Flower's prefixed health endpoint (<url_prefix>/api/workers). No-op for other
+// Flower's prefixed health endpoint (<url_prefix>/healthcheck). No-op for other
 // components. See flowerHealthPath for why the prefix matters.
 func applyFlowerProbes(componentType naming.ComponentType, cfg *componentReconcilerConfig, svc *supersetv1alpha1.ComponentServiceSpec) {
 	if componentType != naming.ComponentCeleryFlower {
@@ -387,6 +395,7 @@ var webServerDescriptor = &componentDescriptor{
 		}
 		a := extractScalable(&c.ScalableComponentSpec, c.Config, c.BootstrapScript, c.Image, c.Service)
 		a.gunicorn = c.Gunicorn
+		a.logLevel = c.LogLevel
 		a.sqlaEngineOptions = c.SQLAlchemyEngineOptions
 		return a
 	},
@@ -405,6 +414,7 @@ var celeryWorkerDescriptor = &componentDescriptor{
 		}
 		a := extractScalable(&c.ScalableComponentSpec, c.Config, c.BootstrapScript, c.Image, nil)
 		a.celery = c.Celery
+		a.logLevel = c.LogLevel
 		a.sqlaEngineOptions = c.SQLAlchemyEngineOptions
 		return a
 	},
@@ -428,6 +438,7 @@ var celeryBeatDescriptor = &componentDescriptor{
 			bootstrapScript:    c.BootstrapScript,
 			image:              c.Image,
 			sqlaEngineOptions:  c.SQLAlchemyEngineOptions,
+			logLevel:           c.LogLevel,
 		}
 	},
 	adjustSpec: func(flat *supersetv1alpha1.FlatComponentSpec) {
@@ -447,7 +458,9 @@ var celeryFlowerDescriptor = &componentDescriptor{
 		if c == nil {
 			return nil
 		}
-		return extractScalable(&c.ScalableComponentSpec, c.Config, c.BootstrapScript, c.Image, c.Service)
+		a := extractScalable(&c.ScalableComponentSpec, c.Config, c.BootstrapScript, c.Image, c.Service)
+		a.logLevel = c.LogLevel
+		return a
 	},
 	statusAccessor: func(m *supersetv1alpha1.ComponentStatusMap) **supersetv1alpha1.ComponentRefStatus {
 		return &m.CeleryFlower
@@ -464,6 +477,7 @@ var mcpServerDescriptor = &componentDescriptor{
 		}
 		a := extractScalable(&c.ScalableComponentSpec, c.Config, c.BootstrapScript, c.Image, c.Service)
 		a.sqlaEngineOptions = c.SQLAlchemyEngineOptions
+		a.logLevel = c.LogLevel
 		return a
 	},
 	statusAccessor: func(m *supersetv1alpha1.ComponentStatusMap) **supersetv1alpha1.ComponentRefStatus {
@@ -480,7 +494,11 @@ var websocketServerDescriptor = &componentDescriptor{
 			return nil
 		}
 		a := extractScalable(&c.ScalableComponentSpec, nil, nil, c.Image, c.Service)
-		a.websocketConfig = c.Config
+		// Inline websocket config usually carries the JWT secret, so like other
+		// inline secrets it is only honored in Development (see isDevEnvironment).
+		if isDevEnvironment(spec) {
+			a.websocketConfig = c.Config
+		}
 		a.websocketConfigFrom = c.ConfigFrom
 		return a
 	},

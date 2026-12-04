@@ -184,7 +184,8 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	parentLifecyclePhase := lifecycleParentPhase(upgradeInProgress)
 
 	// Enforce supervised upgrade approval. A gated change waits for the approval
-	// annotation (which re-triggers reconcile), so no timed requeue is needed.
+	// annotation, whose update re-triggers reconcile; the caller's periodic
+	// requeue is only a fallback.
 	if r.checkUpgradeGates(ctx, superset, imageChanged, lastImage, currentImage) {
 		return lifecycleResult{}, nil
 	}
@@ -592,7 +593,11 @@ func (r *SupersetReconciler) checkUpgradeGates(
 	if getUpgradeMode(superset) == supersetv1alpha1.UpgradeModeSupervised {
 		annotations := superset.GetAnnotations()
 		if !contextMatches || annotations == nil || annotations[annotationApproveUpgrade] != approvalToken {
-			log.Info("Upgrade awaiting approval")
+			if !hasLifecycleConditionReason(superset, "AwaitingApproval") {
+				log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
+			} else {
+				log.V(1).Info("Upgrade still awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
+			}
 			setCondition(&superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete,
 				metav1.ConditionFalse, "AwaitingApproval",
 				fmt.Sprintf("Upgrade from %s to %s detected. Approve with: kubectl annotate superset %s %s=%s",

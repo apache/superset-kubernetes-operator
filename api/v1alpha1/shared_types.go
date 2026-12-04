@@ -34,6 +34,25 @@ const (
 	ConditionTypeAvailable         = "Available"
 	ConditionTypeTaskComplete      = "TaskComplete"
 	ConditionTypeLifecycleComplete = "LifecycleComplete" // on Superset (aggregate lifecycle gate)
+	ConditionTypeDebugLogging      = "DebugLogging"      // on Superset (a resolved logLevel is debug outside Development)
+)
+
+// LogLevel is the Superset application log level. The operator maps it onto
+// each Python component's logging mechanism.
+// +kubebuilder:validation:Enum=debug;info;warning;error;critical
+type LogLevel string
+
+const (
+	// Output critical errors only.
+	LogLevelCritical LogLevel = "critical"
+	// Output errors and above.
+	LogLevelError LogLevel = "error"
+	// Output warnings and above.
+	LogLevelWarning LogLevel = "warning"
+	// Output informational logs and above (default).
+	LogLevelInfo LogLevel = "info"
+	// Enables debug logs and above.
+	LogLevelDebug LogLevel = "debug"
 )
 
 // --- Image types ---
@@ -162,6 +181,8 @@ type MetastoreSpec struct {
 
 	// Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL).
 	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	Port *int32 `json:"port,omitempty"`
 
 	// Reference to a Secret key containing the database port as a decimal string.
@@ -234,6 +255,8 @@ type ValkeySpec struct {
 	// Valkey server port. Defaults to 6379 at runtime when neither port nor
 	// portFrom is set.
 	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	Port *int32 `json:"port,omitempty"`
 
 	// Reference to a Secret key containing the Valkey server port as a decimal string.
@@ -393,11 +416,12 @@ const (
 )
 
 // GunicornSpec configures Gunicorn worker parameters for the web server.
-// Fields controlled by presets: workers, threads, workerClass.
+// Fields controlled by presets: workers, threads. When workerClass is set to
+// anything other than gthread, threads defaults to 1 instead of the preset value.
 // All other fields have static defaults independent of preset.
 // +kubebuilder:validation:XValidation:rule="!has(self.threads) || self.threads <= 1 || !has(self.workerClass) || self.workerClass == 'gthread'",message="threads > 1 requires workerClass=gthread"
 type GunicornSpec struct {
-	// Preset controlling workers, threads, and workerClass defaults.
+	// Preset controlling workers and threads defaults.
 	// Individual fields override preset-computed values.
 	// +optional
 	Preset *Preset `json:"preset,omitempty"`
@@ -452,12 +476,12 @@ type GunicornSpec struct {
 }
 
 // CeleryWorkerProcessSpec configures Celery worker execution parameters.
-// Fields controlled by presets: concurrency, pool.
+// Fields controlled by presets: concurrency.
 // All other fields have static defaults independent of preset.
 // +kubebuilder:validation:XValidation:rule="(!has(self.maxTasksPerChild) || self.maxTasksPerChild == 0) || !has(self.pool) || self.pool == 'prefork'",message="maxTasksPerChild only applies to pool=prefork"
 // +kubebuilder:validation:XValidation:rule="(!has(self.maxMemoryPerChild) || self.maxMemoryPerChild == 0) || !has(self.pool) || self.pool == 'prefork'",message="maxMemoryPerChild only applies to pool=prefork"
 type CeleryWorkerProcessSpec struct {
-	// Preset controlling concurrency and pool defaults.
+	// Preset controlling the concurrency default.
 	// Individual fields override preset-computed values.
 	// +optional
 	Preset *Preset `json:"preset,omitempty"`
@@ -480,7 +504,8 @@ type CeleryWorkerProcessSpec struct {
 	// +kubebuilder:validation:Minimum=0
 	MaxTasksPerChild *int32 `json:"maxTasksPerChild,omitempty"`
 
-	// Maximum resident memory in bytes per worker before being replaced (prefork only; 0 = disabled).
+	// Maximum resident memory in KiB per worker before being replaced (prefork only; 0 = disabled).
+	// Passed to celery worker --max-memory-per-child, which is measured in kilobytes.
 	// +optional
 	// +kubebuilder:validation:Minimum=0
 	MaxMemoryPerChild *int32 `json:"maxMemoryPerChild,omitempty"`
@@ -696,8 +721,8 @@ func (m *ScalingMode) IsExternal() bool {
 
 // ScalableComponentSpec provides deployment template and scaling fields.
 // Embedded by scalable components (WebServer, CeleryWorker, CeleryFlower,
-// WebsocketServer, McpServer). Non-scalable components (CeleryBeat, Init)
-// use DeploymentTemplate or PodTemplate directly.
+// WebsocketServer, McpServer). CeleryBeat uses DeploymentTemplate and
+// PodTemplate directly; lifecycle tasks use PodTemplate only.
 type ScalableComponentSpec struct {
 	// Deployment template (Deployment-level configuration).
 	// +optional
@@ -723,7 +748,7 @@ type ScalableComponentSpec struct {
 }
 
 // ComponentSpec defines per-component identity fields.
-// Embedded by all component specs except InitSpec.
+// Embedded by all deployment component specs (not by LifecycleSpec).
 type ComponentSpec struct {
 	// Image tag and/or repository overrides; inherits from spec.image if unset.
 	// +optional
@@ -742,6 +767,8 @@ type ComponentServiceSpec struct {
 	Type corev1.ServiceType `json:"type,omitempty"`
 	// Service port exposed to clients. Defaults to the component's standard port (8088 for web server, 5555 for Flower).
 	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	Port *int32 `json:"port,omitempty"`
 	// Fixed NodePort number when type=NodePort (30000-32767). If omitted, Kubernetes auto-assigns.
 	// +optional

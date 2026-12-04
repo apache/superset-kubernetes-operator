@@ -16,7 +16,8 @@
 # Scheduled deep fuzzing. Fuzz targets (*_fuzz_test.go) also replay their seed
 # corpus during the regular test job on every PR; this workflow runs them for a
 # longer bounded duration to explore new inputs. A crash fails the job and
-# prints the testdata/fuzz reproducer, which we commit as a regression seed.
+# prints the testdata/fuzz reproducer; add its input as an f.Add(...) seed in the
+# target and delete the reproducer file (see the development guidelines).
 name: Fuzz
 
 on:
@@ -36,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
 

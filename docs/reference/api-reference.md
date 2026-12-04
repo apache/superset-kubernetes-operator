@@ -211,6 +211,7 @@ _Appears in:_
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image tag and/or repository overrides; inherits from spec.image if unset. |  | Optional: \{\} <br /> |
 | `config` _string_ | Per-component raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely). |  | Optional: \{\} <br /> |
 
 
@@ -236,6 +237,7 @@ _Appears in:_
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image tag and/or repository overrides; inherits from spec.image if unset. |  | Optional: \{\} <br /> |
 | `config` _string_ | Per-component raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `service` _[ComponentServiceSpec](#componentservicespec)_ | Service configuration (type, port, annotations). |  | Optional: \{\} <br /> |
 
 
@@ -261,6 +263,7 @@ _Appears in:_
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image tag and/or repository overrides; inherits from spec.image if unset. |  | Optional: \{\} <br /> |
 | `config` _string_ | Per-component raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `celery` _[CeleryWorkerProcessSpec](#celeryworkerprocessspec)_ | Celery worker execution configuration. Controls concurrency, pool type, and related parameters. |  | Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely). |  | Optional: \{\} <br /> |
 
@@ -270,7 +273,7 @@ _Appears in:_
 
 
 CeleryWorkerProcessSpec configures Celery worker execution parameters.
-Fields controlled by presets: concurrency, pool.
+Fields controlled by presets: concurrency.
 All other fields have static defaults independent of preset.
 
 
@@ -280,12 +283,12 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `preset` _[Preset](#preset)_ | Preset controlling concurrency and pool defaults. Individual fields override preset-computed values. |  | Enum: [disabled conservative balanced performance aggressive] <br />Optional: \{\} <br /> |
+| `preset` _[Preset](#preset)_ | Preset controlling the concurrency default. Individual fields override preset-computed values. |  | Enum: [disabled conservative balanced performance aggressive] <br />Optional: \{\} <br /> |
 | `concurrency` _integer_ | Number of concurrent task workers (maps to celery -c flag). |  | Minimum: 1 <br />Optional: \{\} <br /> |
 | `pool` _string_ | Celery pool implementation (e.g. prefork, threads, gevent), passed to celery worker --pool as-is. Defaults to prefork. |  | Optional: \{\} <br /> |
 | `optimization` _string_ | Task distribution optimization strategy (e.g. fair, default), passed to celery worker -O as-is. Defaults to fair. |  | Optional: \{\} <br /> |
 | `maxTasksPerChild` _integer_ | Maximum tasks a worker process handles before being replaced (prefork only; 0 = unlimited). |  | Minimum: 0 <br />Optional: \{\} <br /> |
-| `maxMemoryPerChild` _integer_ | Maximum resident memory in bytes per worker before being replaced (prefork only; 0 = disabled). |  | Minimum: 0 <br />Optional: \{\} <br /> |
+| `maxMemoryPerChild` _integer_ | Maximum resident memory in KiB per worker before being replaced (prefork only; 0 = disabled). Passed to celery worker --max-memory-per-child, which is measured in kilobytes. |  | Minimum: 0 <br />Optional: \{\} <br /> |
 | `prefetchMultiplier` _integer_ | Task prefetch multiplier — number of tasks prefetched per worker. |  | Minimum: 0 <br />Optional: \{\} <br /> |
 | `softTimeLimit` _integer_ | Soft time limit in seconds — raises SoftTimeLimitExceeded (0 = disabled). |  | Minimum: 0 <br />Optional: \{\} <br /> |
 | `timeLimit` _integer_ | Hard time limit in seconds — kills the task (0 = disabled). |  | Minimum: 0 <br />Optional: \{\} <br /> |
@@ -390,7 +393,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `type` _[ServiceType](https://pkg.go.dev/k8s.io/api/core/v1#ServiceType)_ | Service type (ClusterIP, NodePort, LoadBalancer). | ClusterIP | Enum: [ClusterIP NodePort LoadBalancer] <br />Optional: \{\} <br /> |
-| `port` _integer_ | Service port exposed to clients. Defaults to the component's standard port (8088 for web server, 5555 for Flower). |  | Optional: \{\} <br /> |
+| `port` _integer_ | Service port exposed to clients. Defaults to the component's standard port (8088 for web server, 5555 for Flower). |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `nodePort` _integer_ | Fixed NodePort number when type=NodePort (30000-32767). If omitted, Kubernetes auto-assigns. |  | Maximum: 32767 <br />Minimum: 30000 <br />Optional: \{\} <br /> |
 | `annotations` _object (keys:string, values:string)_ | Service annotations (e.g., for cloud load balancer configuration). |  | Optional: \{\} <br /> |
 | `labels` _object (keys:string, values:string)_ | Service labels; merged with operator-managed labels. |  | Optional: \{\} <br /> |
@@ -402,7 +405,7 @@ _Appears in:_
 
 
 ComponentSpec defines per-component identity fields.
-Embedded by all component specs except InitSpec.
+Embedded by all deployment component specs (not by LifecycleSpec).
 
 
 
@@ -432,12 +435,12 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `webServer` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
-| `celeryWorker` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
-| `celeryBeat` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
-| `celeryFlower` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
-| `websocketServer` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
-| `mcpServer` _[ComponentRefStatus](#componentrefstatus)_ |  |  | Optional: \{\} <br /> |
+| `webServer` _[ComponentRefStatus](#componentrefstatus)_ | Web server status. |  | Optional: \{\} <br /> |
+| `celeryWorker` _[ComponentRefStatus](#componentrefstatus)_ | Celery worker status. |  | Optional: \{\} <br /> |
+| `celeryBeat` _[ComponentRefStatus](#componentrefstatus)_ | Celery beat status. |  | Optional: \{\} <br /> |
+| `celeryFlower` _[ComponentRefStatus](#componentrefstatus)_ | Celery Flower status. |  | Optional: \{\} <br /> |
+| `websocketServer` _[ComponentRefStatus](#componentrefstatus)_ | Websocket server status. |  | Optional: \{\} <br /> |
+| `mcpServer` _[ComponentRefStatus](#componentrefstatus)_ | MCP server status. |  | Optional: \{\} <br /> |
 
 
 #### ContainerImageSpec
@@ -502,7 +505,6 @@ _Validation:_
 
 _Appears in:_
 - [MetastoreSpec](#metastorespec)
-- [SeedSourceSpec](#seedsourcespec)
 
 | Field | Description |
 | --- | --- |
@@ -584,7 +586,8 @@ _Appears in:_
 
 
 GunicornSpec configures Gunicorn worker parameters for the web server.
-Fields controlled by presets: workers, threads, workerClass.
+Fields controlled by presets: workers, threads. When workerClass is set to
+anything other than gthread, threads defaults to 1 instead of the preset value.
 All other fields have static defaults independent of preset.
 
 
@@ -594,7 +597,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `preset` _[Preset](#preset)_ | Preset controlling workers, threads, and workerClass defaults. Individual fields override preset-computed values. |  | Enum: [disabled conservative balanced performance aggressive] <br />Optional: \{\} <br /> |
+| `preset` _[Preset](#preset)_ | Preset controlling workers and threads defaults. Individual fields override preset-computed values. |  | Enum: [disabled conservative balanced performance aggressive] <br />Optional: \{\} <br /> |
 | `workers` _integer_ | Number of Gunicorn worker processes. |  | Minimum: 1 <br />Optional: \{\} <br /> |
 | `threads` _integer_ | Number of threads per worker (only effective with gthread worker class). |  | Minimum: 1 <br />Optional: \{\} <br /> |
 | `workerClass` _string_ | Gunicorn worker class (e.g. gthread, sync, gevent), passed to Gunicorn as-is. Defaults to gthread. |  | Optional: \{\} <br /> |
@@ -665,8 +668,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `host` _string_ |  |  | Optional: \{\} <br /> |
-| `paths` _[IngressPath](#ingresspath) array_ |  |  | Optional: \{\} <br /> |
+| `host` _string_ | Hostname matched by this rule. Empty matches all hosts. |  | Optional: \{\} <br /> |
+| `paths` _[IngressPath](#ingresspath) array_ | Paths routed to the web server for this host. When empty, the host gets the default per-component routes. |  | Optional: \{\} <br /> |
 
 
 #### IngressPath
@@ -682,8 +685,8 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `path` _string_ |  | / |  |
-| `pathType` _[PathType](https://pkg.go.dev/k8s.io/api/networking/v1#PathType)_ |  | Prefix | Optional: \{\} <br /> |
+| `path` _string_ | URL path matched by this rule. | / |  |
+| `pathType` _[PathType](https://pkg.go.dev/k8s.io/api/networking/v1#PathType)_ | How the path is matched (Prefix, Exact, or ImplementationSpecific). | Prefix | Optional: \{\} <br /> |
 
 
 #### IngressSpec
@@ -779,6 +782,7 @@ _Appears in:_
 | `config` _string_ | Per-lifecycle raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Bootstrap script for lifecycle migrate, rotate, and init task Jobs. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for lifecycle tasks. |  | Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | Per-lifecycle SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely). |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Log level for all lifecycle tasks. Overrides spec.logLevel. A changed level applies on each task's next run; it does not re-run tasks. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `maintenancePage` _[MaintenancePageSpec](#maintenancepagespec)_ | MaintenancePage configures a lightweight maintenance page served during lifecycle drain and task execution. Presence enables the feature when a drain will actually run and an existing web-server workload is present. In managed mode (no image override), an nginx:alpine container serves a default or custom HTML page. In custom mode (image set), the user's image handles serving, and content fields are passed as env vars. |  | Optional: \{\} <br /> |
 | `seed` _[SeedTaskSpec](#seedtaskspec)_ | Seed configures database seeding from an external source before running migrations. The seed target is always spec.metastore. Only allowed in Development or Staging mode. |  | Optional: \{\} <br /> |
 | `backup` _[BackupTaskSpec](#backuptaskspec)_ | Backup snapshots the metastore before a data-mutating task (migrate or rotate) runs, so a failed or unwanted upgrade can be reverted by restoring the snapshot. Presence enables the task. It runs at most once per lifecycle run, before the first pending migrate or rotate task; config-only changes that re-run only init never trigger it. By default it runs after drain, so the snapshot matches the database that migrate sees; a failed backup blocks the upgrade and leaves components drained. |  | Optional: \{\} <br /> |
@@ -811,6 +815,34 @@ _Appears in:_
 | `rotate` _[TaskRefStatus](#taskrefstatus)_ | Rotate task status summary. |  | Optional: \{\} <br /> |
 | `init` _[TaskRefStatus](#taskrefstatus)_ | Init task status summary. |  | Optional: \{\} <br /> |
 | `upgrade` _[UpgradeContext](#upgradecontext)_ | Upgrade context (populated during active upgrade). |  | Optional: \{\} <br /> |
+
+
+#### LogLevel
+
+_Underlying type:_ _string_
+
+LogLevel is the Superset application log level. The operator maps it onto
+each Python component's logging mechanism.
+
+_Validation:_
+- Enum: [debug info warning error critical]
+
+_Appears in:_
+- [CeleryBeatComponentSpec](#celerybeatcomponentspec)
+- [CeleryFlowerComponentSpec](#celeryflowercomponentspec)
+- [CeleryWorkerComponentSpec](#celeryworkercomponentspec)
+- [LifecycleSpec](#lifecyclespec)
+- [McpServerComponentSpec](#mcpservercomponentspec)
+- [SupersetSpec](#supersetspec)
+- [WebServerComponentSpec](#webservercomponentspec)
+
+| Field | Description |
+| --- | --- |
+| `critical` | Output critical errors only. |
+| `error` | Output errors and above. |
+| `warning` | Output warnings and above. |
+| `info` | Output informational logs and above (default). |
+| `debug` | Enables debug logs and above. |
 
 
 #### MaintenancePageSpec
@@ -863,6 +895,7 @@ _Appears in:_
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image tag and/or repository overrides; inherits from spec.image if unset. |  | Optional: \{\} <br /> |
 | `config` _string_ | Per-component raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `service` _[ComponentServiceSpec](#componentservicespec)_ | Service configuration (type, port, annotations). |  | Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely). |  | Optional: \{\} <br /> |
 
@@ -888,7 +921,7 @@ _Appears in:_
 | `driver` _string_ | SQLAlchemy driver name for structured mode. When omitted, PostgreSQL uses psycopg2 and MySQL uses mysqldb. Set this to a driver installed in the Superset image, such as psycopg, pg8000, pymysql, or mysqlconnector. The operator selects the SQLAlchemy scheme only; it does not install Python driver packages into the image. |  | Pattern: `^[A-Za-z0-9_]+$` <br />Optional: \{\} <br /> |
 | `host` _string_ | Database hostname. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL). |  | Optional: \{\} <br /> |
+| `port` _integer_ | Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL). |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
 | `database` _string_ | Database name. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database name. Mutually exclusive with database. |  | Optional: \{\} <br /> |
@@ -934,7 +967,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `serviceMonitor` _[ServiceMonitorSpec](#servicemonitorspec)_ |  |  | Optional: \{\} <br /> |
+| `serviceMonitor` _[ServiceMonitorSpec](#servicemonitorspec)_ | Prometheus ServiceMonitor for the web server. Requires the prometheus-operator CRDs. |  | Optional: \{\} <br /> |
 
 
 #### NetworkPolicySpec
@@ -1158,8 +1191,8 @@ _Appears in:_
 
 ScalableComponentSpec provides deployment template and scaling fields.
 Embedded by scalable components (WebServer, CeleryWorker, CeleryFlower,
-WebsocketServer, McpServer). Non-scalable components (CeleryBeat, Init)
-use DeploymentTemplate or PodTemplate directly.
+WebsocketServer, McpServer). CeleryBeat uses DeploymentTemplate and
+PodTemplate directly; lifecycle tasks use PodTemplate only.
 
 
 
@@ -1232,7 +1265,8 @@ _Appears in:_
 
 
 
-SeedSourceSpec defines the source database connection for seeding.
+SeedSourceSpec defines the source database connection for seeding. The
+source uses the same database type as the target (metastore.type).
 
 
 
@@ -1241,10 +1275,9 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _[DatabaseType](#databasetype)_ | Database type: PostgreSQL (default) or MySQL. | PostgreSQL | Enum: [PostgreSQL MySQL] <br />Optional: \{\} <br /> |
 | `host` _string_ | Source database hostname. Mutually exclusive with hostFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Source database port. Defaults to 5432 (postgresql) or 3306 (mysql). |  | Optional: \{\} <br /> |
+| `port` _integer_ | Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
 | `database` _string_ | Database name on the source server. Mutually exclusive with databaseFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database name. Mutually exclusive with database. |  | Optional: \{\} <br /> |
@@ -1282,7 +1315,7 @@ _Appears in:_
 | `excludeTables` _string array_ | Tables to exclude entirely from the dump (schema and data). |  | Optional: \{\} <br /> |
 | `excludeTableData` _string array_ | Tables where schema is dumped but data is not. Useful for large tables needed by migrations but not for testing (e.g., "logs", "query"). |  | Optional: \{\} <br /> |
 | `postSeedSQL` _string array_ | SQL statements to execute against the target database after seeding. Useful for sanitizing seeded data (e.g., disabling alerts, deleting OAuth tokens, masking PII). |  | Optional: \{\} <br /> |
-| `image` _[ContainerImageSpec](#containerimagespec)_ | Image for the seed Job. Defaults to postgres:17-alpine (PostgreSQL) or mysql:8.4 (MySQL) based on source.type. Partial specs (e.g., only `tag` set) inherit the type-appropriate default for omitted fields. |  | Optional: \{\} <br /> |
+| `image` _[ContainerImageSpec](#containerimagespec)_ | Image for the seed Job. Defaults to postgres:17-alpine (PostgreSQL) or mysql:8.4 (MySQL) based on metastore.type. Partial specs (e.g., only `tag` set) inherit the type-appropriate default for omitted fields. |  | Optional: \{\} <br /> |
 | `podTemplate` _[PodTemplate](#podtemplate)_ | Pod and container template for the seed task Job. |  | Optional: \{\} <br /> |
 | `podRetention` _[PodRetentionSpec](#podretentionspec)_ | Retention policy for completed seed Jobs and their Pods. |  | Optional: \{\} <br /> |
 
@@ -1396,6 +1429,7 @@ _Appears in:_
 | `bootstrapScript` _string_ | Shell script mounted as superset_bootstrap.sh and sourced before the default command for Python components and lifecycle tasks. This is trusted executable input; prefer custom images for production dependency installs. Per-component bootstrapScript overrides this value. Set an override to an empty string to disable inherited bootstrap for that component. |  | Optional: \{\} <br /> |
 | `featureFlags` _object (keys:string, values:boolean)_ | Feature flags toggled in superset_config.py via FEATURE_FLAGS = \{...\}. Keys conventionally use UPPER_SNAKE_CASE (e.g. ALERT_REPORTS); values are booleans. |  | Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | SQLAlchemy engine options for connection pooling. Inherited by all Python components; per-component sqlaEngineOptions overrides this entirely. When unset, the operator computes balanced defaults per component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level inherited by the Python components and lifecycle tasks. Per-component and lifecycle logLevel override it. Defaults to info when unset. The websocket server ignores it; set its level in websocketServer.config.logLevel. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `webServer` _[WebServerComponentSpec](#webservercomponentspec)_ | Web server (gunicorn) component. Presence enables it; absence disables. |  | Optional: \{\} <br /> |
 | `celeryWorker` _[CeleryWorkerComponentSpec](#celeryworkercomponentspec)_ | Celery async task worker component. Uses spec.valkey as broker/backend when set; otherwise the broker must be configured manually via spec.config. |  | Optional: \{\} <br /> |
 | `celeryBeat` _[CeleryBeatComponentSpec](#celerybeatcomponentspec)_ | Celery periodic task scheduler (singleton, always 1 replica). Uses spec.valkey as broker/backend when set; otherwise the broker must be configured manually via spec.config. |  | Optional: \{\} <br /> |
@@ -1424,14 +1458,14 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ |  |  | Optional: \{\} <br /> |
-| `observedGeneration` _integer_ |  |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ | Standard Kubernetes conditions describing the Superset's state. |  | Optional: \{\} <br /> |
+| `observedGeneration` _integer_ | Most recent metadata.generation the operator has reconciled. |  | Optional: \{\} <br /> |
 | `ready` _string_ | Ready summarizes ready component replicas across all enabled components in "ready/desired" format. |  | Optional: \{\} <br /> |
-| `components` _[ComponentStatusMap](#componentstatusmap)_ |  |  | Optional: \{\} <br /> |
+| `components` _[ComponentStatusMap](#componentstatusmap)_ | Per-component workload status. |  | Optional: \{\} <br /> |
 | `lifecycle` _[LifecycleStatus](#lifecyclestatus)_ | Lifecycle tracks the current lifecycle state. |  | Optional: \{\} <br /> |
 | `lastLifecycleImage` _string_ | Last image (repository:tag) that successfully completed the lifecycle. Used to detect image changes on subsequent reconciles. |  | Optional: \{\} <br /> |
 | `tag` _string_ | Tag is the resolved image tag currently reconciled. |  | Optional: \{\} <br /> |
-| `configChecksum` _string_ |  |  | Optional: \{\} <br /> |
+| `configChecksum` _string_ | Checksum of the shared configuration inputs (secret key, metastore, Valkey, config, and worker presets) last reconciled. |  | Optional: \{\} <br /> |
 | `phase` _[SupersetPhase](#supersetphase)_ | High-level phase. |  | Enum: [Initializing Upgrading Running Degraded Suspended Blocked AwaitingApproval] <br />Optional: \{\} <br /> |
 
 
@@ -1448,17 +1482,17 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `state` _[TaskState](#taskstate)_ |  |  | Enum: [Pending Running Complete Failed] <br />Optional: \{\} <br /> |
-| `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ |  |  | Optional: \{\} <br /> |
-| `completedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ |  |  | Optional: \{\} <br /> |
-| `attempts` _integer_ |  |  | Optional: \{\} <br /> |
+| `state` _[TaskState](#taskstate)_ | Current state of the task. |  | Enum: [Pending Running Complete Failed] <br />Optional: \{\} <br /> |
+| `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | When the current task run started. |  | Optional: \{\} <br /> |
+| `completedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | When the task last reached a terminal state. |  | Optional: \{\} <br /> |
+| `attempts` _integer_ | Number of attempts made for the current task inputs. |  | Optional: \{\} <br /> |
 | `maxRetries` _integer_ | Maximum number of attempts before the task is considered permanently failed. |  | Optional: \{\} <br /> |
-| `image` _string_ |  |  | Optional: \{\} <br /> |
-| `message` _string_ |  |  | Optional: \{\} <br /> |
+| `image` _string_ | Image (repository:tag) of the task Job's main container. |  | Optional: \{\} <br /> |
+| `message` _string_ | Human-readable detail about the task state. Failure messages are redacted and truncated. |  | Optional: \{\} <br /> |
 | `nextAttemptAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | NextAttemptAt is the earliest time the operator may retry this task after a failure or timeout. |  | Optional: \{\} <br /> |
 | `desiredChecksum` _string_ | DesiredChecksum is the checksum for the task inputs the operator is currently trying to execute. |  | Optional: \{\} <br /> |
 | `completedChecksum` _string_ | CompletedChecksum is the task input checksum that last reached a terminal Complete or Failed state. |  | Optional: \{\} <br /> |
-| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ |  |  | Optional: \{\} <br /> |
+| `conditions` _[Condition](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Condition) array_ | Task-level conditions. |  | Optional: \{\} <br /> |
 | `lastScheduledAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | LastScheduledAt is the cron tick that triggered the most recent scheduled run. |  | Optional: \{\} <br /> |
 | `nextScheduleAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | NextScheduleAt is the next future cron tick when the schedule will fire. |  | Optional: \{\} <br /> |
 
@@ -1499,7 +1533,7 @@ _Appears in:_
 | `fromTag` _string_ | FromTag is the image tag previously reconciled. |  | Optional: \{\} <br /> |
 | `toTag` _string_ | ToTag is the image tag being reconciled. |  | Optional: \{\} <br /> |
 | `approvalToken` _string_ | ApprovalToken is the annotation value required to approve this exact upgrade transition. |  | Optional: \{\} <br /> |
-| `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ |  |  | Optional: \{\} <br /> |
+| `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | When the operator first observed this upgrade. |  | Optional: \{\} <br /> |
 
 
 #### UpgradeMode
@@ -1610,7 +1644,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `host` _string_ | Valkey server hostname. Mutually exclusive with hostFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey server hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Valkey server port. Defaults to 6379 at runtime when neither port nor portFrom is set. |  | Optional: \{\} <br /> |
+| `port` _integer_ | Valkey server port. Defaults to 6379 at runtime when neither port nor portFrom is set. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
 | `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey server port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
 | `username` _string_ | Valkey username. Useful for Redis ACL or managed Redis-compatible services. |  | Optional: \{\} <br /> |
 | `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey username. Mutually exclusive with username. |  | Optional: \{\} <br /> |
@@ -1650,6 +1684,7 @@ _Appears in:_
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image tag and/or repository overrides; inherits from spec.image if unset. |  | Optional: \{\} <br /> |
 | `config` _string_ | Per-component raw Python appended after top-level config. |  | Optional: \{\} <br /> |
 | `bootstrapScript` _string_ | Per-component bootstrap script. Overrides spec.bootstrapScript. Set to an empty string to disable inherited bootstrap for this component. |  | Optional: \{\} <br /> |
+| `logLevel` _[LogLevel](#loglevel)_ | Superset app log level for this component. Overrides spec.logLevel; defaults to info when neither is set. |  | Enum: [debug info warning error critical] <br />Optional: \{\} <br /> |
 | `service` _[ComponentServiceSpec](#componentservicespec)_ | Service configuration (type, port, annotations). |  | Optional: \{\} <br /> |
 | `gunicorn` _[GunicornSpec](#gunicornspec)_ | Gunicorn worker configuration. Controls worker processes, threads, and related parameters. |  | Optional: \{\} <br /> |
 | `sqlaEngineOptions` _[SQLAlchemyEngineOptionsSpec](#sqlalchemyengineoptionsspec)_ | Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely). |  | Optional: \{\} <br /> |

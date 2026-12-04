@@ -391,6 +391,14 @@ spec:
                       tag:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   podTemplate:
                     properties:
                       affinity:
@@ -4415,6 +4423,14 @@ spec:
                       tag:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   podDisruptionBudget:
                     properties:
                       maxUnavailable:
@@ -8112,6 +8128,8 @@ spec:
                         type: integer
                       port:
                         format: int32
+                        maximum: 65535
+                        minimum: 1
                         type: integer
                       type:
                         default: ClusterIP
@@ -8514,6 +8532,14 @@ spec:
                       tag:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   podDisruptionBudget:
                     properties:
                       maxUnavailable:
@@ -16102,6 +16128,14 @@ spec:
                       trigger:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   maintenancePage:
                     properties:
                       body:
@@ -27296,6 +27330,8 @@ spec:
                             x-kubernetes-map-type: atomic
                           port:
                             format: int32
+                            maximum: 65535
+                            minimum: 1
                             type: integer
                           portFrom:
                             properties:
@@ -27310,12 +27346,6 @@ spec:
                             - key
                             type: object
                             x-kubernetes-map-type: atomic
-                          type:
-                            default: PostgreSQL
-                            enum:
-                            - PostgreSQL
-                            - MySQL
-                            type: string
                           username:
                             minLength: 1
                             type: string
@@ -27395,6 +27425,14 @@ spec:
                     and init.loadExamples
                   rule: '!has(self.init) || !has(self.init.command) || size(self.init.command)
                     == 0 || (!has(self.init.adminUser) && !has(self.init.loadExamples))'
+              logLevel:
+                enum:
+                - debug
+                - info
+                - warning
+                - error
+                - critical
+                type: string
               mcpServer:
                 properties:
                   autoscaling:
@@ -27737,6 +27775,14 @@ spec:
                       tag:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   podDisruptionBudget:
                     properties:
                       maxUnavailable:
@@ -31434,6 +31480,8 @@ spec:
                         type: integer
                       port:
                         format: int32
+                        maximum: 65535
+                        minimum: 1
                         type: integer
                       type:
                         default: ClusterIP
@@ -31532,6 +31580,8 @@ spec:
                     x-kubernetes-map-type: atomic
                   port:
                     format: int32
+                    maximum: 65535
+                    minimum: 1
                     type: integer
                   portFrom:
                     properties:
@@ -35807,6 +35857,8 @@ spec:
                     x-kubernetes-map-type: atomic
                   port:
                     format: int32
+                    maximum: 65535
+                    minimum: 1
                     type: integer
                   portFrom:
                     properties:
@@ -36278,6 +36330,14 @@ spec:
                       tag:
                         type: string
                     type: object
+                  logLevel:
+                    enum:
+                    - debug
+                    - info
+                    - warning
+                    - error
+                    - critical
+                    type: string
                   podDisruptionBudget:
                     properties:
                       maxUnavailable:
@@ -39975,6 +40035,8 @@ spec:
                         type: integer
                       port:
                         format: int32
+                        maximum: 65535
+                        minimum: 1
                         type: integer
                       type:
                         default: ClusterIP
@@ -44068,6 +44130,8 @@ spec:
                         type: integer
                       port:
                         format: int32
+                        maximum: 65535
+                        minimum: 1
                         type: integer
                       type:
                         default: ClusterIP

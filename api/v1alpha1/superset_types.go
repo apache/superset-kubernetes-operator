@@ -149,6 +149,13 @@ type SupersetSpec struct {
 	// +optional
 	SQLAlchemyEngineOptions *SQLAlchemyEngineOptionsSpec `json:"sqlaEngineOptions,omitempty"`
 
+	// Superset app log level inherited by the Python components and lifecycle
+	// tasks. Per-component and lifecycle logLevel override it. Defaults to info
+	// when unset. The websocket server ignores it; set its level in
+	// websocketServer.config.logLevel.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
+
 	// Web server (gunicorn) component. Presence enables it; absence disables.
 	// +optional
 	WebServer *WebServerComponentSpec `json:"webServer,omitempty"`
@@ -220,6 +227,10 @@ type WebServerComponentSpec struct {
 	// empty string to disable inherited bootstrap for this component.
 	// +optional
 	BootstrapScript *string `json:"bootstrapScript,omitempty"`
+	// Superset app log level for this component. Overrides spec.logLevel;
+	// defaults to info when neither is set.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 	// Service configuration (type, port, annotations).
 	// +optional
 	Service *ComponentServiceSpec `json:"service,omitempty"`
@@ -242,6 +253,10 @@ type CeleryWorkerComponentSpec struct {
 	// empty string to disable inherited bootstrap for this component.
 	// +optional
 	BootstrapScript *string `json:"bootstrapScript,omitempty"`
+	// Superset app log level for this component. Overrides spec.logLevel;
+	// defaults to info when neither is set.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 	// Celery worker execution configuration. Controls concurrency, pool type, and related parameters.
 	// +optional
 	Celery *CeleryWorkerProcessSpec `json:"celery,omitempty"`
@@ -270,6 +285,10 @@ type CeleryBeatComponentSpec struct {
 	// empty string to disable inherited bootstrap for this component.
 	// +optional
 	BootstrapScript *string `json:"bootstrapScript,omitempty"`
+	// Superset app log level for this component. Overrides spec.logLevel;
+	// defaults to info when neither is set.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 	// Per-component SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely).
 	// +optional
 	SQLAlchemyEngineOptions *SQLAlchemyEngineOptionsSpec `json:"sqlaEngineOptions,omitempty"`
@@ -286,6 +305,10 @@ type CeleryFlowerComponentSpec struct {
 	// empty string to disable inherited bootstrap for this component.
 	// +optional
 	BootstrapScript *string `json:"bootstrapScript,omitempty"`
+	// Superset app log level for this component. Overrides spec.logLevel;
+	// defaults to info when neither is set.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 	// Service configuration (type, port, annotations).
 	// +optional
 	Service *ComponentServiceSpec `json:"service,omitempty"`
@@ -331,6 +354,10 @@ type McpServerComponentSpec struct {
 	// empty string to disable inherited bootstrap for this component.
 	// +optional
 	BootstrapScript *string `json:"bootstrapScript,omitempty"`
+	// Superset app log level for this component. Overrides spec.logLevel;
+	// defaults to info when neither is set.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 	// Service configuration (type, port, annotations).
 	// +optional
 	Service *ComponentServiceSpec `json:"service,omitempty"`
@@ -458,6 +485,11 @@ type LifecycleSpec struct {
 	// Per-lifecycle SQLAlchemy engine options (overrides spec.sqlaEngineOptions entirely).
 	// +optional
 	SQLAlchemyEngineOptions *SQLAlchemyEngineOptionsSpec `json:"sqlaEngineOptions,omitempty"`
+
+	// Log level for all lifecycle tasks. Overrides spec.logLevel. A changed
+	// level applies on each task's next run; it does not re-run tasks.
+	// +optional
+	LogLevel *LogLevel `json:"logLevel,omitempty"`
 
 	// MaintenancePage configures a lightweight maintenance page served during
 	// lifecycle drain and task execution. Presence enables the feature when a
@@ -731,7 +763,7 @@ type SeedTaskSpec struct {
 	PostSeedSQL []string `json:"postSeedSQL,omitempty"`
 
 	// Image for the seed Job. Defaults to postgres:17-alpine (PostgreSQL)
-	// or mysql:8.4 (MySQL) based on source.type. Partial specs (e.g.,
+	// or mysql:8.4 (MySQL) based on metastore.type. Partial specs (e.g.,
 	// only `tag` set) inherit the type-appropriate default for omitted fields.
 	// +optional
 	Image *ContainerImageSpec `json:"image,omitempty"`
@@ -745,7 +777,8 @@ type SeedTaskSpec struct {
 	PodRetention *PodRetentionSpec `json:"podRetention,omitempty"`
 }
 
-// SeedSourceSpec defines the source database connection for seeding.
+// SeedSourceSpec defines the source database connection for seeding. The
+// source uses the same database type as the target (metastore.type).
 // +kubebuilder:validation:XValidation:rule="has(self.host) != has(self.hostFrom)",message="exactly one of host or hostFrom must be set"
 // +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="has(self.database) != has(self.databaseFrom)",message="exactly one of database or databaseFrom must be set"
@@ -753,11 +786,6 @@ type SeedTaskSpec struct {
 // +kubebuilder:validation:XValidation:rule="has(self.password) || has(self.passwordFrom)",message="one of password or passwordFrom must be set"
 // +kubebuilder:validation:XValidation:rule="!has(self.password) || !has(self.passwordFrom)",message="password and passwordFrom are mutually exclusive"
 type SeedSourceSpec struct {
-	// Database type: PostgreSQL (default) or MySQL.
-	// +optional
-	// +kubebuilder:default=PostgreSQL
-	Type *DatabaseType `json:"type,omitempty"`
-
 	// Source database hostname.
 	// Mutually exclusive with hostFrom.
 	// +optional
@@ -769,8 +797,10 @@ type SeedSourceSpec struct {
 	// +optional
 	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
 
-	// Source database port. Defaults to 5432 (postgresql) or 3306 (mysql).
+	// Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type.
 	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
 	Port *int32 `json:"port,omitempty"`
 
 	// Reference to a Secret key containing the source database port as a decimal string.
@@ -863,16 +893,21 @@ type IngressSpec struct {
 
 // IngressHost defines a host rule for the Ingress.
 type IngressHost struct {
+	// Hostname matched by this rule. Empty matches all hosts.
 	// +optional
 	Host string `json:"host,omitempty"`
+	// Paths routed to the web server for this host. When empty, the host gets
+	// the default per-component routes.
 	// +optional
 	Paths []IngressPath `json:"paths,omitempty"`
 }
 
 // IngressPath defines a path rule for an Ingress host.
 type IngressPath struct {
+	// URL path matched by this rule.
 	// +kubebuilder:default="/"
 	Path string `json:"path,omitempty"`
+	// How the path is matched (Prefix, Exact, or ImplementationSpecific).
 	// +optional
 	// +kubebuilder:default="Prefix"
 	PathType *networkingv1.PathType `json:"pathType,omitempty"`
@@ -882,6 +917,7 @@ type IngressPath struct {
 
 // MonitoringSpec defines Prometheus monitoring configuration.
 type MonitoringSpec struct {
+	// Prometheus ServiceMonitor for the web server. Requires the prometheus-operator CRDs.
 	// +optional
 	ServiceMonitor *ServiceMonitorSpec `json:"serviceMonitor,omitempty"`
 }
@@ -951,14 +987,17 @@ const (
 
 // SupersetStatus defines the observed state of Superset.
 type SupersetStatus struct {
+	// Standard Kubernetes conditions describing the Superset's state.
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	// Most recent metadata.generation the operator has reconciled.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// Ready summarizes ready component replicas across all enabled components
 	// in "ready/desired" format.
 	// +optional
 	Ready string `json:"ready,omitempty"`
+	// Per-component workload status.
 	// +optional
 	Components *ComponentStatusMap `json:"components,omitempty"`
 	// Lifecycle tracks the current lifecycle state.
@@ -971,6 +1010,8 @@ type SupersetStatus struct {
 	// Tag is the resolved image tag currently reconciled.
 	// +optional
 	Tag string `json:"tag,omitempty"`
+	// Checksum of the shared configuration inputs (secret key, metastore, Valkey,
+	// config, and worker presets) last reconciled.
 	// +optional
 	ConfigChecksum string `json:"configChecksum,omitempty"`
 	// High-level phase.
@@ -1094,19 +1135,25 @@ const (
 
 // TaskRefStatus holds the projected status summary of a lifecycle task.
 type TaskRefStatus struct {
+	// Current state of the task.
 	// +optional
 	State TaskState `json:"state,omitempty"`
+	// When the current task run started.
 	// +optional
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// When the task last reached a terminal state.
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
+	// Number of attempts made for the current task inputs.
 	// +optional
 	Attempts int32 `json:"attempts,omitempty"`
 	// Maximum number of attempts before the task is considered permanently failed.
 	// +optional
 	MaxRetries int32 `json:"maxRetries,omitempty"`
+	// Image (repository:tag) of the task Job's main container.
 	// +optional
 	Image string `json:"image,omitempty"`
+	// Human-readable detail about the task state. Failure messages are redacted and truncated.
 	// +optional
 	Message string `json:"message,omitempty"`
 	// NextAttemptAt is the earliest time the operator may retry this task after
@@ -1121,6 +1168,7 @@ type TaskRefStatus struct {
 	// Complete or Failed state.
 	// +optional
 	CompletedChecksum string `json:"completedChecksum,omitempty"`
+	// Task-level conditions.
 	// +optional
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 	// LastScheduledAt is the cron tick that triggered the most recent scheduled run.
@@ -1142,22 +1190,29 @@ type UpgradeContext struct {
 	// ApprovalToken is the annotation value required to approve this exact upgrade transition.
 	// +optional
 	ApprovalToken string `json:"approvalToken,omitempty"`
+	// When the operator first observed this upgrade.
 	// +optional
 	StartedAt *metav1.Time `json:"startedAt,omitempty"`
 }
 
 // ComponentStatusMap holds status for each component.
 type ComponentStatusMap struct {
+	// Web server status.
 	// +optional
 	WebServer *ComponentRefStatus `json:"webServer,omitempty"`
+	// Celery worker status.
 	// +optional
 	CeleryWorker *ComponentRefStatus `json:"celeryWorker,omitempty"`
+	// Celery beat status.
 	// +optional
 	CeleryBeat *ComponentRefStatus `json:"celeryBeat,omitempty"`
+	// Celery Flower status.
 	// +optional
 	CeleryFlower *ComponentRefStatus `json:"celeryFlower,omitempty"`
+	// Websocket server status.
 	// +optional
 	WebsocketServer *ComponentRefStatus `json:"websocketServer,omitempty"`
+	// MCP server status.
 	// +optional
 	McpServer *ComponentRefStatus `json:"mcpServer,omitempty"`
 }

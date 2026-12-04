@@ -95,17 +95,17 @@ func TestLifecycleCascadeChecksumsGolden(t *testing.T) {
 	golden := map[string]map[string]string{
 		"defaults": {
 			"Migrate": "sha256:22963c378ac5e4ede0164d52de4f619a268a5d13f97a83a582852415ac640526",
-			"Init":    "sha256:2e16634ae7b636bead7a841bc8fef8143e3de59304f0c3f7d705b4aa38aee160",
+			"Init":    "sha256:d72e3b3ba65aa8526d0b43fd36d1e7db067106df49322c01570633752c0fe900",
 		},
 		"full": {
 			"Migrate": "sha256:d41346b569c96ff91e1f432cefb7d556507a2fe7170b6f16c2f3559f05a1915e",
 			"Rotate":  "sha256:eb553de2bd316bc60a34ddac66f139be926aa9e91bdfb9121276171dc9dfd7fc",
-			"Init":    "sha256:a28957858ada1b369553e125d8ce8cc2106de8325ca2aeaf59da1a70179e7adc",
+			"Init":    "sha256:5b077a372da28878ac8cfd7f76a7ada19f34f4f9c800d09b50dcb74b9c5047d2",
 		},
 		"seeded": {
 			"Seed":    "sha256:bf647c124968b71f01689bbcabc30fe7d730b302a85ee2af5b33d60f80cfea6d",
 			"Migrate": "sha256:07d0e18d962d9f7ba1c4112b8581ece983249a301564781f92eb709dc21ac6aa",
-			"Init":    "sha256:a094f614d2eae6ac4ce479a20d51cefb18229df931f49e9a20de4ce17b2fe402",
+			"Init":    "sha256:4effb25ab7adf4cb6bdc69182a8d474fe58a9e7192491e39834dc560f70f4080",
 		},
 	}
 
