@@ -3,7 +3,7 @@ module github.com/apache/superset-kubernetes-operator
 go 1.27.4
 
 require (
-	github.com/adhocore/gronx v1.20.10
+	github.com/adhocore/gronx v1.20.11
 	github.com/onsi/ginkgo/v2 v2.34.0
 	github.com/onsi/gomega v1.44.0
 	github.com/stretchr/testify v1.12.1
