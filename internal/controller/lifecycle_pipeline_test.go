@@ -289,7 +289,36 @@ func markJobSucceeded(t *testing.T, c client.Client, job *batchv1.Job) {
 		t.Fatalf("marking %s job succeeded: %v", job.Name, err)
 	}
 }
+func TestClassifyImageChange(t *testing.T) {
+	ctx := context.Background()
+	newSuperset := func() *supersetv1alpha1.Superset {
+		return &supersetv1alpha1.Superset{Status: supersetv1alpha1.SupersetStatus{
+			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
+		}}
+	}
 
+	tests := []struct {
+		name, lastImage, currentImage string
+		want                          ImageChange
+	}{
+		{"upgrade", "apache/superset:6.0.0", "apache/superset:6.1.0", ImageChangeUpgrade},
+		{"downgrade", "apache/superset:6.1.0", "apache/superset:6.0.0", ImageChangeDowngrade},
+		{"same release variant", "apache/superset:6.0.0", "apache/superset:6.0.0-py312", ImageChangeSame},
+		{"invalid tag", "apache/superset:6.0.0", "apache/superset:7a46732", ImageChangeUnknown},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, classifyImageChange(ctx, newSuperset(), tt.lastImage, tt.currentImage))
+		})
+	}
+
+	t.Run("detection does not modify status", func(t *testing.T) {
+		s := newSuperset()
+		before := s.Status.DeepCopy()
+		classifyImageChange(ctx, s, "apache/superset:6.1.0", "apache/superset:6.0.0")
+		assert.Equal(t, before, &s.Status)
+	})
+}
 func TestClearUpgradeApprovalAnnotation(t *testing.T) {
 	ctx := context.Background()
 	scheme := testScheme(t)
