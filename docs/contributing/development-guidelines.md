@@ -26,7 +26,8 @@ This guide covers the patterns, conventions, and testing philosophy that govern 
 
 See [Architecture](../architecture/overview.md) for the structural overview (CRD hierarchy, configuration model, config rendering) and [Internals](../architecture/internals.md) for runtime behavior (reconciliation lifecycle, parent-owned resource reconciliation, status reporting). Key points:
 
-- **Single public CRD**: `Superset` resolves shared spec (top-level + per-component) into parent-owned Kubernetes resources
+- **Primary public CRD**: `Superset` resolves shared spec (top-level + per-component) into parent-owned Kubernetes resources
+    - *Secondary public CRDs*: `SupersetDatabase` and `SupersetDataset` resolve the flow of information into `Superset` from external databases, decoupling the importing of information to a running `Superset`.
 - **6 deployment components + lifecycle tasks**: web server, Celery worker, Celery beat, Flower, websocket, MCP, and task Jobs for seed/migrate/rotate/init
 - **Pure Go packages** (no controller-runtime dependency): `internal/resolution/` (spec flattening), `internal/config/` (Python rendering), `internal/common/` (shared types), `internal/schedule/` (cron tick computation)
 - **Parent resolves and executes**: All layering, lifecycle orchestration, resource reconciliation, and status projection live in the parent controller
@@ -404,6 +405,8 @@ Fields outside the templates follow the same layering: if a field applies to mor
 |------|---------|
 | `api/v1alpha1/shared_types.go` | ImageSpec, MetastoreSpec, DeploymentTemplate, PodTemplate, ContainerTemplate, FlatComponentSpec |
 | `api/v1alpha1/superset_types.go` | Parent SupersetSpec, component specs, LifecycleSpec, CEL validation rules, status |
+| `api/v1alpha1/supersetdatabase_types.go` | `SupersetDatabase` spec, validation rules and structure |
+| `api/v1alpha1/supersetdataset_types.go` | `SupersetDataset` spec, validation rules and structure |
 | `internal/common/types.go` | Shared ComponentType |
 | `internal/resolution/resolver.go` | ResolveComponentSpec — core flattening engine |
 | `internal/config/renderer.go` | RenderConfig — per-component Python generation |
@@ -416,6 +419,12 @@ Fields outside the templates follow the same layering: if a field applies to mor
 | `internal/controller/lifecycle_taskdescriptor.go` | Per-task descriptors (ordering and wiring for seed/migrate/rotate/init) |
 | `internal/controller/lifecycle_cascade.go` | Lifecycle task checksum cascade |
 | `internal/controller/initpod.go` | Lifecycle task Job PodSpec building, retention, backoff |
+| `internal/controller/supersetdatabase_controller.go` | import job from external database |
+| `internal/controller/supersetdataset_controller.go` | query specific import and jobs |
+| `internal/controller/import_common.go` | Determine when import from external databases occur |
+| `internal/controller/import_job.go` | Defines the operations of importing external databases |
+| `internal/controller/superset_import.go` | Defines what is imported from external databases |
+| `internal/controller/superset_import_runner.py` | Python script that imports data to Superset through the API |
 | `internal/controller/reconcile_parent_resources_test.go` | Parent controller resource tests (fake client) |
 
 ---

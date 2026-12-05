@@ -27,6 +27,7 @@ This page tracks notable changes in Apache Superset Kubernetes Operator releases
 
 - **App log level.** A new `logLevel` field (`debug`, `info`, `warning`, `error` or `critical`) sets the Superset application log level. Set it at the top level for every Python component and lifecycle task, per component on `webServer`, `celeryWorker`, `celeryBeat`, `celeryFlower` and `mcpServer`, or once for all lifecycle tasks with `lifecycle.logLevel`, and it defaults to `info`. Changing it restarts only the components that use the new level and doesn't rerun lifecycle tasks; a new lifecycle level applies the next time a task runs. The websocket server and Gunicorn keep their own settings, `websocketServer.config.logLevel` and `webServer.gunicorn.logLevel`. See [Log Levels](../user-guide/configuration.md#log-levels) ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
 - **`DebugLogging` condition.** When a resolved `logLevel` is `debug` and `environment` isn't `Development`, the Superset status gets a `DebugLogging` condition that lists the affected components, and the operator emits one Warning Event. The condition is removed when debug is turned off and doesn't affect `Ready` or `Available`. Only the typed `logLevel` fields are checked, not a `LOG_LEVEL` set in `config`. See [Debug Logging Outside Development](../user-guide/configuration.md#debug-logging-outside-development) ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
+- Added `SupersetDatabase` and `SupersetDataset` resources for importing database connections and datasets into a Superset instance. Credentials are referenced from Kubernetes Secrets, generated asset UUIDs are retained in status, and deleting either resource retains its Superset asset([#XYZ](insert link)).
 
 ### Changed
 
@@ -35,6 +36,112 @@ This page tracks notable changes in Apache Superset Kubernetes Operator releases
 - The operator's RBAC no longer grants `update` and `patch` on Jobs. Lifecycle task Jobs are only ever created and deleted, so the manager role (Kustomize and Helm) now requests just `get`, `list`, `watch`, `create` and `delete` ([#524](https://github.com/apache/superset-kubernetes-operator/pull/524), [@villebro](https://github.com/villebro)).
 - **Celery worker and Beat log at `info` by default.** They used to run at Celery's own default of `warning`, and now run at the resolved `logLevel` (default `info`), so they produce more log output. Set `logLevel: warning` on `celeryWorker` and `celeryBeat`, or at the top level, to keep the previous volume. A custom `command` is unchanged and must pass `--loglevel` itself ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
 - Every rendered `superset_config.py` now sets `LOG_LEVEL`, so upgrading the operator rolls every Python component once and reruns the `init` lifecycle task once ([#487](https://github.com/apache/superset-kubernetes-operator/pull/487), [@EkVid](https://github.com/EkVid)).
+- **Breaking:** Connection settings are now consolidated under a shared `ConnectionSpec` type. The flat `host`, `port`, `database`, `username` and `password` fields on `metastore`, `valkey` and `lifecycle.seed.source` are now nested under a `connection` block. The old fields map to their new locations as follows:
+
+```text
+metastore.host → metastore.connection.host
+metastore.hostFrom → metastore.connection.hostFrom
+metastore.port → metastore.connection.port
+metastore.portFrom → metastore.connection.portFrom
+metastore.database → metastore.connection.database
+metastore.databaseFrom → metastore.connection.databaseFrom
+metastore.username → metastore.connection.username
+metastore.usernameFrom → metastore.connection.usernameFrom
+metastore.password → metastore.connection.password
+metastore.passwordFrom → metastore.connection.passwordFrom
+
+valkey.host → valkey.connection.host
+valkey.hostFrom → valkey.connection.hostFrom
+valkey.port → valkey.connection.port
+valkey.portFrom → valkey.connection.portFrom
+valkey.username → valkey.connection.username
+valkey.usernameFrom → valkey.connection.usernameFrom
+valkey.password → valkey.connection.password
+valkey.passwordFrom → valkey.connection.passwordFrom
+
+lifecycle.seed.source.host → lifecycle.seed.source.connection.host (now rejected: use hostFrom)
+lifecycle.seed.source.hostFrom → lifecycle.seed.source.connection.hostFrom (now required)
+lifecycle.seed.source.port → lifecycle.seed.source.connection.port
+lifecycle.seed.source.portFrom → lifecycle.seed.source.connection.portFrom
+lifecycle.seed.source.database → lifecycle.seed.source.connection.database
+lifecycle.seed.source.databaseFrom → lifecycle.seed.source.connection.databaseFrom
+lifecycle.seed.source.username → lifecycle.seed.source.connection.username
+lifecycle.seed.source.usernameFrom → lifecycle.seed.source.connection.usernameFrom
+lifecycle.seed.source.password → lifecycle.seed.source.connection.password
+lifecycle.seed.source.passwordFrom → lifecycle.seed.source.connection.passwordFrom
+
+Unchanged: metastore.uri, metastore.uriFrom, metastore.type, metastore.driver,
+metastore.createDatabase, and the valkey ssl, cache, celery and results sub-specs.
+New and ignorable: valkey.connection.database and valkey.connection.databaseFrom.
+Inline password fields stay Development-only at their new nested paths.
+```
+
+Migrate your configuration as follows:
+
+```yaml
+# Before (0.4.0 and earlier)
+spec:
+  metastore:
+    type: PostgreSQL
+    host: db.example.com
+    port: 5432
+    database: superset
+    username: superset
+    passwordFrom:
+      name: db-credentials
+      key: password
+  valkey:
+    host: valkey.default.svc
+    passwordFrom:
+      name: valkey-credentials
+      key: password
+  lifecycle:
+    seed:
+      source:
+        host: postgres-prod.db.svc
+        database: superset_prod
+        username: prod_reader
+        passwordFrom:
+          name: prod-reader-creds
+          key: password
+```
+
+The updated configuration is as follows:
+
+```yaml
+spec:
+  metastore:
+    type: PostgreSQL
+    connection:
+      host: db.example.com
+      port: 5432
+      database: superset
+      username: superset
+      passwordFrom:
+        name: db-credentials
+        key: password
+  valkey:
+    connection:
+      host: valkey.default.svc
+      passwordFrom:
+        name: valkey-credentials
+        key: password
+  lifecycle:
+    seed:
+      source:
+        connection:
+          # inline host is no longer accepted; hostFrom is required
+          hostFrom:
+            name: prod-reader-connection
+            key: host
+          database: superset_prod
+          username: prod_reader
+          passwordFrom:
+            name: prod-reader-creds
+            key: password
+```
+
+Move these fields under the new `connection` blocks in your Superset resources before upgrading: once the new CRD is applied, the API server drops the old flat fields and `kubectl apply` with strict field validation rejects them, see [Upgrading the operator](../user-guide/installatSion.md#upgrading-the-operator) for more information ([#XYZ](https://github.com/apache/superset-kubernetes-operator/pull/XYZ), [@JosephSun2003](https://github.com/JosephSun2003)).
 
 ### Fixed
 
@@ -48,7 +155,7 @@ This page tracks notable changes in Apache Superset Kubernetes Operator releases
 
 ### Removed
 
-- **Breaking:** `lifecycle.seed.source.type` is removed. The seed source now always uses `metastore.type`, which selects the dump and restore tools, the default source port and the default seed image. A source type that differed from the metastore could only fail at runtime, because the default seed command restores with the source database's tools. Remove `source.type` from your Superset resources before upgrading; resources where it matched the metastore keep their seed checksum and don't re-seed. For a cross-engine seed, set `lifecycle.seed.command`, `image` and `source.port` explicitly ([#523](https://github.com/apache/superset-kubernetes-operator/pull/523), [@villebro](https://github.com/villebro)).
+- **Breaking:** `lifecycle.seed.source.type` is removed. The seed source now always uses `metastore.type`, which selects the dump and restore tools, the default source port and the default seed image. A source type that differed from the metastore could only fail at runtime, because the default seed command restores with the source database's tools. Remove `source.type` from your Superset resources before upgrading; resources where it matched the metastore keep their seed checksum and don't re-seed. For a cross-engine seed, set `lifecycle.seed.command`, `image` and `source.connection.port` explicitly ([#523](https://github.com/apache/superset-kubernetes-operator/pull/523), [@villebro](https://github.com/villebro)).
 
 ## 0.4.0 - 2026-11-22
 

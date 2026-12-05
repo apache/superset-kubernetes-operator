@@ -166,11 +166,12 @@ spec:
   environment: Development
   metastore:
     type: PostgreSQL
-    host: db.example.com
-    port: 5432
-    database: superset
-    username: superset
-    password: secret
+    connection:
+      host: db.example.com
+      port: 5432
+      database: superset
+      username: superset
+      password: secret
 ```
 
 ```yaml
@@ -178,21 +179,22 @@ spec:
 spec:
   metastore:
     type: PostgreSQL
-    hostFrom:
-      name: db-connection
-      key: host
-    portFrom:
-      name: db-connection
-      key: port
-    databaseFrom:
-      name: db-connection
-      key: dbname
-    usernameFrom:
-      name: db-connection
-      key: user
-    passwordFrom:
-      name: db-credentials
-      key: password
+    connection:
+      hostFrom:
+        name: db-connection
+        key: host
+      portFrom:
+        name: db-connection
+        key: port
+      databaseFrom:
+        name: db-connection
+        key: dbname
+      usernameFrom:
+        name: db-connection
+        key: user
+      passwordFrom:
+        name: db-credentials
+        key: password
 ```
 
 Each literal and its `From` counterpart are mutually exclusive. `portFrom` must reference a decimal port string. When neither `port` nor `portFrom` is set, the port defaults to 5432 for PostgreSQL or 3306 for MySQL. Secret values are resolved by the kubelet and never enter the generated ConfigMap.
@@ -208,12 +210,13 @@ spec:
   metastore:
     type: MySQL
     driver: pymysql
-    host: mysql.example.com
-    database: superset
-    username: superset
-    passwordFrom:
-      name: db-credentials
-      key: password
+    connection:
+      host: mysql.example.com
+      database: superset
+      username: superset
+      passwordFrom:
+        name: db-credentials
+        key: password
 ```
 
 ### Auto-creating the database
@@ -224,12 +227,13 @@ Setting `metastore.createDatabase: true` instructs the operator to attach a one-
 spec:
   metastore:
     type: PostgreSQL
-    host: db.example.com
-    database: superset
-    username: superset
-    passwordFrom:
-      name: db-credentials
-      key: password
+    connection:
+      host: db.example.com
+      database: superset
+      username: superset
+      passwordFrom:
+        name: db-credentials
+        key: password
     createDatabase: true
 ```
 
@@ -243,13 +247,14 @@ Requirements and caveats:
 
 ## Valkey
 
-The `valkey` field configures Valkey (or Redis) as the cache backend, Celery message broker, and SQL Lab results backend. Setting `valkey.host` or `valkey.hostFrom` auto-generates all cache, Celery, and results backend configuration with sensible defaults:
+The `valkey` field configures Valkey (or Redis) as the cache backend, Celery message broker, and SQL Lab results backend. Setting `valkey.connection.host` or `valkey.connection.hostFrom` auto-generates all cache, Celery, and results backend configuration with sensible defaults:
 
 ```yaml
 # Minimal: one field configures everything
 spec:
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
 ```
 
 This generates a `superset_config.py` with `CACHE_CONFIG`, `DATA_CACHE_CONFIG`, `FILTER_STATE_CACHE_CONFIG`, `EXPLORE_FORM_DATA_CACHE_CONFIG`, `THUMBNAIL_CACHE_CONFIG`, `DISTRIBUTED_COORDINATION_CONFIG`, a connectivity-only `CeleryConfig`, and `RESULTS_BACKEND` — each cache section backed by a separate Valkey database for isolation (Celery broker and result backend share database 0 by default). Celery application behavior such as imports, task routes, and beat schedules remains explicit Python config.
@@ -277,11 +282,12 @@ Each section can be individually tuned or disabled:
 ```yaml
 spec:
   valkey:
-    host: valkey.default.svc
-    port: 6380
-    passwordFrom:
-      name: valkey-credentials
-      key: password
+    connection:
+      host: valkey.default.svc
+      port: 6380
+      passwordFrom:
+        name: valkey-credentials
+        key: password
     cache:
       defaultTimeout: 600
     dataCache:
@@ -302,18 +308,19 @@ Managed Valkey or Redis services can supply every connection field through Secre
 ```yaml
 spec:
   valkey:
-    hostFrom:
-      name: valkey-connection
-      key: endpoint
-    portFrom:
-      name: valkey-connection
-      key: port
-    usernameFrom:
-      name: valkey-connection
-      key: username
-    passwordFrom:
-      name: valkey-connection
-      key: password
+    connection:
+      hostFrom:
+        name: valkey-connection
+        key: endpoint
+      portFrom:
+        name: valkey-connection
+        key: port
+      usernameFrom:
+        name: valkey-connection
+        key: username
+      passwordFrom:
+        name: valkey-connection
+        key: password
 ```
 
 Each literal and its `From` counterpart are mutually exclusive. `portFrom` must reference a decimal port string. When neither `port` nor `portFrom` is set, the runtime default is `6379`. Secret values are resolved by the kubelet and never enter the generated ConfigMap.
@@ -327,10 +334,11 @@ Enable SSL by setting the `ssl` field. For simple SSL (encrypted connection, no 
 ```yaml
 spec:
   valkey:
-    host: valkey.default.svc
-    passwordFrom:
-      name: valkey-credentials
-      key: password
+    connection:
+      host: valkey.default.svc
+      passwordFrom:
+        name: valkey-credentials
+        key: password
     ssl:
       certRequired: required   # "required" (default), "optional", or "none"
       keyFile: /mnt/tls/client.key.pem
@@ -353,7 +361,8 @@ spec:
           mountPath: /mnt/tls
           readOnly: true
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
     ssl:
       keyFile: /mnt/tls/tls.key
       certFile: /mnt/tls/tls.crt
@@ -542,7 +551,8 @@ Enable Celery workers for background tasks (caching, scheduled reports, long-run
 # With Valkey: connectivity is rendered from the CRD.
 spec:
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
   celeryWorker: {}
   celeryBeat: {}
 ```
@@ -564,7 +574,8 @@ Because assigning `CELERY_CONFIG` replaces Superset's own Celery config class, p
 ```yaml
 spec:
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
   celeryWorker:
     celery:
       prefetchMultiplier: 1
@@ -628,7 +639,8 @@ The operator-rendered `CeleryConfig` is a regular Python class. Extend it from `
 ```yaml
 spec:
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
   celeryWorker: {}
   celeryBeat: {}
   config: |
@@ -957,7 +969,7 @@ metadata:
 spec:
   secretTargetRef:
     - parameter: password
-      name: superset-valkey  # same Secret and key as valkey.passwordFrom
+      name: superset-valkey  # same Secret and key as valkey.connection.passwordFrom
       key: password
 ---
 apiVersion: keda.sh/v1alpha1
@@ -972,7 +984,7 @@ spec:
   triggers:
     - type: redis
       metadata:
-        address: valkey.example.com:6379  # valkey.host and valkey.port
+        address: valkey.example.com:6379  # valkey.connection.host and valkey.connection.port
         databaseIndex: "0"                # valkey.celeryBroker.database
         enableTLS: "true"                 # only when valkey.ssl is set
         listName: celery                  # default Celery queue
@@ -1233,6 +1245,59 @@ spec:
 
 When suspended, the operator stops all reconciliation — no lifecycle task Jobs run, no component resources are created or updated, and no resources are deleted. Set `suspend: false` (or remove the field) to resume.
 
+## Importing databases and datasets
+
+Use `SupersetDatabase` and `SupersetDataset` resources to register database connections and datasets through Superset's asset import API. Each resource references a same-namespace `Superset` resource; datasets also reference a same-namespace `SupersetDatabase`. The Superset web server must be configured and available. API credentials must belong to an account allowed to import database and dataset assets.
+
+The API login and database credentials are Secret references. `SupersetDatabase` accepts either structured `connection` fields or `uriFrom` for a complete SQLAlchemy URI. Set `engine` explicitly with `uriFrom`. Plaintext passwords and URIs are not accepted. Dataset `tableName` is required; set `sql` as well when importing a virtual dataset.
+
+```yaml
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDatabase
+metadata:
+  name: analytics-db
+spec:
+  supersetRef:
+    name: analytics
+  name: Analytics database
+  engine: postgresql
+  connection:
+    host: postgres.example.svc
+    database: warehouse
+    username: superset_reader
+    passwordFrom:
+      name: warehouse-credentials
+      key: password
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+---
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDataset
+metadata:
+  name: orders
+spec:
+  supersetRef:
+    name: analytics
+  databaseRef:
+    name: analytics-db
+  tableName: orders
+  schema: public
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+```
+
+The operator generates stable asset UUIDs and records them in resource status. It creates an import Job for each resource; failed attempts are bounded. After retries are exhausted, fix the cause and reset `status.retryCount` to `0` to request a manual retry (for example, `kubectl patch supersetdatabase analytics-db --subresource=status --type=merge -p '{"status":{"retryCount":0}}'`). Deleting either Kubernetes resource retains its asset in Superset. For GitOps deployments, commit these resources alongside the `Superset` resource and let a tool such as Argo CD synchronize changes. See [Secret handling](../reference/security.md#secret-handling) for the Action Log configuration required to avoid recording import request data in Superset.
+
 ## Connecting PostgreSQL and Valkey
 
 The operator does not manage database or cache infrastructure. Use one of these approaches:
@@ -1251,10 +1316,11 @@ spec:
       name: superset-db
       key: uri
   valkey:
-    host: valkey.default.svc
-    passwordFrom:
-      name: valkey-credentials
-      key: password
+    connection:
+      host: valkey.default.svc
+      passwordFrom:
+        name: valkey-credentials
+        key: password
 ```
 
 ### CloudNativePG

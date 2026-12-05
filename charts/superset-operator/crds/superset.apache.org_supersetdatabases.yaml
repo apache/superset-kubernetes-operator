@@ -1,0 +1,395 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: supersetdatabases.superset.apache.org
+spec:
+  group: superset.apache.org
+  names:
+    kind: SupersetDatabase
+    listKind: SupersetDatabaseList
+    plural: supersetdatabases
+    singular: supersetdatabase
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.conditions[?(@.type=="Available")].status
+      name: Available
+      type: string
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            properties:
+              allowDml:
+                type: boolean
+              apiAuth:
+                properties:
+                  passwordFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  usernameFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                required:
+                - passwordFrom
+                - usernameFrom
+                type: object
+                x-kubernetes-validations:
+                - message: API authentication Secret names and keys must be non-empty
+                  rule: self.usernameFrom.name != '' && self.usernameFrom.key != ''
+                    && self.passwordFrom.name != '' && self.passwordFrom.key != ''
+              connection:
+                properties:
+                  database:
+                    minLength: 1
+                    type: string
+                  databaseFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  host:
+                    minLength: 1
+                    type: string
+                  hostFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  password:
+                    type: string
+                  passwordFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  port:
+                    format: int32
+                    type: integer
+                  portFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                  username:
+                    minLength: 1
+                    type: string
+                  usernameFrom:
+                    properties:
+                      key:
+                        type: string
+                      name:
+                        default: ""
+                        type: string
+                      optional:
+                        type: boolean
+                    required:
+                    - key
+                    type: object
+                    x-kubernetes-map-type: atomic
+                type: object
+                x-kubernetes-validations:
+                - message: host and hostFrom are mutually exclusive
+                  rule: '!(has(self.host) && has(self.hostFrom))'
+                - message: port and portFrom are mutually exclusive
+                  rule: '!(has(self.port) && has(self.portFrom))'
+                - message: database and databaseFrom are mutually exclusive
+                  rule: '!(has(self.database) && has(self.databaseFrom))'
+                - message: username and usernameFrom are mutually exclusive
+                  rule: '!(has(self.username) && has(self.usernameFrom))'
+                - message: password and passwordFrom are mutually exclusive
+                  rule: '!(has(self.password) && has(self.passwordFrom))'
+                - message: structured fields require host or hostFrom to be set
+                  rule: '!((has(self.database) || has(self.databaseFrom) || has(self.username)
+                    || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom)
+                    || has(self.port) || has(self.portFrom)) && !(has(self.host) ||
+                    has(self.hostFrom)))'
+              deletionPolicy:
+                default: Retain
+                enum:
+                - Retain
+                type: string
+              encryptedExtraFrom:
+                items:
+                  properties:
+                    jsonPath:
+                      minLength: 1
+                      pattern: ^\$([.][A-Za-z_][A-Za-z0-9_]*|\[[^]]+\])*$
+                      type: string
+                    valueFrom:
+                      properties:
+                        key:
+                          type: string
+                        name:
+                          default: ""
+                          type: string
+                        optional:
+                          type: boolean
+                      required:
+                      - key
+                      type: object
+                      x-kubernetes-map-type: atomic
+                  required:
+                  - jsonPath
+                  - valueFrom
+                  type: object
+                  x-kubernetes-validations:
+                  - message: Secret name and key must be non-empty
+                    rule: self.valueFrom.name != '' && self.valueFrom.key != ''
+                type: array
+              engine:
+                type: string
+              exposeInSqlLab:
+                type: boolean
+              fileUpload:
+                type: boolean
+              impersonateUser:
+                type: boolean
+              name:
+                minLength: 1
+                type: string
+              sshTunnelFrom:
+                properties:
+                  key:
+                    type: string
+                  name:
+                    default: ""
+                    type: string
+                  optional:
+                    type: boolean
+                required:
+                - key
+                type: object
+                x-kubernetes-map-type: atomic
+              sshTunnelPasswordFrom:
+                properties:
+                  key:
+                    type: string
+                  name:
+                    default: ""
+                    type: string
+                  optional:
+                    type: boolean
+                required:
+                - key
+                type: object
+                x-kubernetes-map-type: atomic
+              sshTunnelPrivateKeyFrom:
+                properties:
+                  key:
+                    type: string
+                  name:
+                    default: ""
+                    type: string
+                  optional:
+                    type: boolean
+                required:
+                - key
+                type: object
+                x-kubernetes-map-type: atomic
+              sshTunnelPrivateKeyPasswordFrom:
+                properties:
+                  key:
+                    type: string
+                  name:
+                    default: ""
+                    type: string
+                  optional:
+                    type: boolean
+                required:
+                - key
+                type: object
+                x-kubernetes-map-type: atomic
+              supersetRef:
+                properties:
+                  name:
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              uriFrom:
+                properties:
+                  key:
+                    type: string
+                  name:
+                    default: ""
+                    type: string
+                  optional:
+                    type: boolean
+                required:
+                - key
+                type: object
+                x-kubernetes-map-type: atomic
+            required:
+            - apiAuth
+            - name
+            - supersetRef
+            type: object
+            x-kubernetes-validations:
+            - message: exactly one of connection or uriFrom is required
+              rule: has(self.connection) != has(self.uriFrom)
+            - message: engine is required with uriFrom
+              rule: '!has(self.uriFrom) || has(self.engine)'
+            - message: engine is required with connection
+              rule: '!has(self.connection) || has(self.engine)'
+            - message: structured connection requires host or hostFrom
+              rule: '!has(self.connection) || (has(self.connection.host) || has(self.connection.hostFrom))'
+            - message: uriFrom and connection are mutually exclusive
+              rule: '!has(self.uriFrom) || !has(self.connection)'
+            - message: plaintext database password is not allowed; use passwordFrom
+              rule: '!has(self.connection) || !has(self.connection.password)'
+            - message: uriFrom Secret name and key must be non-empty
+              rule: '!has(self.uriFrom) || (self.uriFrom.name != '''' && self.uriFrom.key
+                != '''')'
+            - message: hostFrom Secret name and key must be non-empty
+              rule: '!has(self.connection) || (!has(self.connection.hostFrom) || (self.connection.hostFrom.name
+                != '''' && self.connection.hostFrom.key != ''''))'
+            - message: portFrom Secret name and key must be non-empty
+              rule: '!has(self.connection) || (!has(self.connection.portFrom) || (self.connection.portFrom.name
+                != '''' && self.connection.portFrom.key != ''''))'
+            - message: databaseFrom Secret name and key must be non-empty
+              rule: '!has(self.connection) || (!has(self.connection.databaseFrom)
+                || (self.connection.databaseFrom.name != '''' && self.connection.databaseFrom.key
+                != ''''))'
+            - message: usernameFrom Secret name and key must be non-empty
+              rule: '!has(self.connection) || (!has(self.connection.usernameFrom)
+                || (self.connection.usernameFrom.name != '''' && self.connection.usernameFrom.key
+                != ''''))'
+            - message: passwordFrom Secret name and key must be non-empty
+              rule: '!has(self.connection) || (!has(self.connection.passwordFrom)
+                || (self.connection.passwordFrom.name != '''' && self.connection.passwordFrom.key
+                != ''''))'
+            - message: sshTunnelFrom Secret name and key must be non-empty
+              rule: '!has(self.sshTunnelFrom) || (self.sshTunnelFrom.name != ''''
+                && self.sshTunnelFrom.key != '''')'
+            - message: sshTunnelPasswordFrom Secret name and key must be non-empty
+              rule: '!has(self.sshTunnelPasswordFrom) || (self.sshTunnelPasswordFrom.name
+                != '''' && self.sshTunnelPasswordFrom.key != '''')'
+            - message: sshTunnelPrivateKeyFrom Secret name and key must be non-empty
+              rule: '!has(self.sshTunnelPrivateKeyFrom) || (self.sshTunnelPrivateKeyFrom.name
+                != '''' && self.sshTunnelPrivateKeyFrom.key != '''')'
+            - message: sshTunnelPrivateKeyPasswordFrom Secret name and key must be
+                non-empty
+              rule: '!has(self.sshTunnelPrivateKeyPasswordFrom) || (self.sshTunnelPrivateKeyPasswordFrom.name
+                != '''' && self.sshTunnelPrivateKeyPasswordFrom.key != '''')'
+          status:
+            properties:
+              checksum:
+                type: string
+              conditions:
+                items:
+                  properties:
+                    lastTransitionTime:
+                      format: date-time
+                      type: string
+                    message:
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+              jobName:
+                type: string
+              jobUID:
+                type: string
+              observedGeneration:
+                format: int64
+                type: integer
+              retryCount:
+                format: int32
+                type: integer
+              uuid:
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
