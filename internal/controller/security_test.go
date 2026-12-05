@@ -80,7 +80,10 @@ func TestReconcile_SecretsNeverLeakIntoConfigMaps(t *testing.T) {
 		spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 			Seed: &supersetv1alpha1.SeedTaskSpec{
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("source-postgres"), Database: new("superset_src"), Username: new("reader"), Password: new(sentinelSeedPass)},
+					// hostFrom is the only way to set the seed source host
+					// (inline host is forbidden); the inline password stays
+					// Development-only.
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_src"), Username: new("reader"), Password: new(sentinelSeedPass)},
 				},
 			},
 			Rotate: &supersetv1alpha1.RotateTaskSpec{},

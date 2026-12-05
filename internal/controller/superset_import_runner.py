@@ -29,6 +29,11 @@ import urllib.request
 import uuid
 import zipfile
 
+# Password placeholder written into the imported sqlalchemy_uri (matches
+# superset.constants.PASSWORD_MASK). Superset stores the real credential
+# separately and injects it at connection time.
+PASSWORD_MASK = "X" * 10
+
 
 class ImportFailure(Exception):
     def __init__(self, category, status="unknown"):
@@ -71,6 +76,7 @@ def run():
     ssh_passwords, ssh_keys, ssh_key_passwords, encrypted_extra_secrets = {}, {}, {}, {}
 
     if kind == "database":
+        asset_path = "databases/" + asset_uuid + ".yaml"
         uri = os.environ.get("DATABASE_URI", "")
         if uri:
             parsed = urllib.parse.urlsplit(uri)
@@ -80,7 +86,10 @@ def run():
                 host += ":" + str(parsed.port)
             safe_netloc = host
             if parsed.username:
-                safe_netloc = urllib.parse.quote(urllib.parse.unquote(parsed.username), safe="") + ":@" + host
+                credentials = urllib.parse.quote(urllib.parse.unquote(parsed.username), safe="")
+                if real_password:
+                    credentials += ":" + PASSWORD_MASK  # The actual credential is sent separately.
+                safe_netloc = credentials + "@" + host
             safe_uri = urllib.parse.urlunsplit((parsed.scheme, safe_netloc, parsed.path, parsed.query, parsed.fragment))
         else:
             engine = settings.get("engine", "")
@@ -91,12 +100,14 @@ def run():
             real_password = os.environ.get("DB_PASSWORD", "")
             authority = urllib.parse.quote(user, safe="")
             if real_password:
-                authority += ":@"  # The actual credential is sent separately.
-            elif authority:
+                authority += ":" + PASSWORD_MASK  # The actual credential is sent separately.
+            if authority:
                 authority += "@"
             authority += host + ((":" + port) if port else "")
             safe_uri = engine + "://" + authority + (("/" + urllib.parse.quote(database, safe="")) if database else "")
-        asset.update({"database_name": settings["name"], "sqlalchemy_uri": safe_uri, "backend": settings.get("engine", "")})
+        asset.update({"database_name": settings["name"], "sqlalchemy_uri": safe_uri})
+        # Superset's import_database() reads config["extra"] unconditionally.
+        asset["extra"] = {}
         ssh_tunnel = os.environ.get("SSH_TUNNEL")
         if ssh_tunnel:
             asset["ssh_tunnel"] = json.loads(ssh_tunnel)
@@ -104,13 +115,13 @@ def run():
             if key in settings:
                 asset[key] = settings[key] == "true"
         if real_password:
-            passwords[asset_uuid] = real_password
+            passwords[asset_path] = real_password
         for env, target in (("SSH_TUNNEL_PASSWORD", ssh_passwords),
                             ("SSH_TUNNEL_PRIVATE_KEY", ssh_keys),
                             ("SSH_TUNNEL_PRIVATE_KEY_PASSWORD", ssh_key_passwords)):
             value = os.environ.get(env)
             if value:
-                target[asset_uuid] = value
+                target[asset_path] = value
         extra = {}
         for key, value in os.environ.items():
             if key.startswith("ENCRYPTED_EXTRA_") and key.rsplit("_", 1)[-1].isdigit():
@@ -119,21 +130,20 @@ def run():
                 extra[path] = "**********"
                 encrypted_extra_secrets[path] = value
         if extra:
-            asset["encrypted_extra"] = extra
-        asset_path = "databases/" + asset_uuid + ".yaml"
+            asset["masked_encrypted_extra"] = json.dumps(extra)
     elif kind == "dataset":
+        asset_path = "datasets/" + asset_uuid + ".yaml"
         asset.update({"table_name": settings["table_name"], "database_uuid": settings["database_uuid"]})
         for key in ("sql", "schema", "catalog", "extra"):
             if key in settings:
                 asset[key] = settings[key]
-        asset_path = "datasets/" + asset_uuid + ".yaml"
     else:
         raise ImportFailure("invalid_asset_kind")
 
     bundle_io = io.BytesIO()
     with zipfile.ZipFile(bundle_io, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("metadata.yaml", json.dumps({"version": "1.0.0", "type": "assets"}))
-        archive.writestr(asset_path, json.dumps(asset))
+        archive.writestr("import/metadata.yaml", json.dumps({"version": "1.0.0", "type": "assets"}))
+        archive.writestr("import/" + asset_path, json.dumps(asset))
 
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     login = json.dumps({"username": username, "password": password, "provider": "db", "refresh": True}).encode()
@@ -148,8 +158,12 @@ def run():
         "ssh_tunnel_passwords": json.dumps(ssh_passwords),
         "ssh_tunnel_private_keys": json.dumps(ssh_keys),
         "ssh_tunnel_private_key_passwords": json.dumps(ssh_key_passwords),
-        "encrypted_extra_secrets": json.dumps({asset_uuid: encrypted_extra_secrets}),
+        "encrypted_extra_secrets": json.dumps({asset_path: encrypted_extra_secrets}),
     }
+    if kind == "dataset":
+        # Sparse mode resolves database_uuid against databases that already
+        # exist in Superset instead of only those in this bundle.
+        fields["sparse"] = "true"
     boundary, body = multipart(fields, bundle_io.getvalue())
     headers.update({"Content-Type": "multipart/form-data; boundary=" + boundary,
                     "X-CSRFToken": csrf, "Referer": endpoint + "/"})

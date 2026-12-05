@@ -38,6 +38,14 @@ import (
 
 // Test helper functions shared across all test files.
 
+// secretRef builds a SecretKeySelector for *From secret references.
+func secretRef(name, key string) *corev1.SecretKeySelector {
+	return &corev1.SecretKeySelector{
+		Name: name,
+		Key:  key,
+	}
+}
+
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
 	s := runtime.NewScheme()

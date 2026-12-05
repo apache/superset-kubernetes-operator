@@ -126,7 +126,7 @@ The operator's intentional gaps each have a straightforward workaround: provisio
 | `secretEnv.create` | External Kubernetes Secret | The operator does not create a general-purpose env Secret from CR fields. |
 | `envFromSecret`, `envFromSecrets` | `spec.podTemplate.container.envFrom` | Can also be set per component. |
 | `extraEnv`, `extraEnvRaw` | `spec.podTemplate.container.env` | `env` entries merge by name between top-level and per-component templates. |
-| `extraSecretEnv` | Kubernetes Secret plus `envFrom` or `env.valueFrom.secretKeyRef` | For operator-owned secrets, use first-class fields such as `secretKeyFrom`, `metastore.uriFrom`, and `valkey.passwordFrom`. |
+| `extraSecretEnv` | Kubernetes Secret plus `envFrom` or `env.valueFrom.secretKeyRef` | For operator-owned secrets, use first-class fields such as `secretKeyFrom`, `metastore.uriFrom`, and `valkey.connection.passwordFrom`. |
 | `configOverrides`, `configOverridesFiles` | `spec.config` or per-component `config` | Copy the Python snippets into operator config. Helm treats each `configOverrides` child key as an arbitrary label/comment, not as a typed setting. The operator appends `spec.config` after generated `SECRET_KEY`, metastore, Valkey, Celery, and SQLAlchemy config. |
 | `configFromSecret` | `spec.config` plus Secret-backed env vars | The operator renders `superset_config.py` into ConfigMaps. Avoid putting secret values directly in Python config. |
 | `extraConfigs` | External ConfigMap plus `podTemplate.volumes` and `volumeMounts` | If you used `import_datasources.yaml`, add a custom lifecycle init command to import it. |
@@ -348,24 +348,26 @@ spec:
     key: secret-key
   metastore:
     type: PostgreSQL
-    hostFrom:
-      name: superset-secrets
-      key: db-host
-    portFrom:
-      name: superset-secrets
-      key: db-port
-    databaseFrom:
-      name: superset-secrets
-      key: db-name
-    usernameFrom:
-      name: superset-secrets
-      key: db-username
-    passwordFrom:
-      name: superset-secrets
-      key: db-password
+    connection:
+      hostFrom:
+        name: superset-secrets
+        key: db-host
+      portFrom:
+        name: superset-secrets
+        key: db-port
+      databaseFrom:
+        name: superset-secrets
+        key: db-name
+      usernameFrom:
+        name: superset-secrets
+        key: db-username
+      passwordFrom:
+        name: superset-secrets
+        key: db-password
   valkey:
-    host: valkey
-    port: 6379
+    connection:
+      host: valkey
+      port: 6379
   featureFlags:
     ALERT_REPORTS: true
   webServer:

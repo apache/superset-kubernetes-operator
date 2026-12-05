@@ -22,21 +22,24 @@ under the License.
 For runtime behavior details — reconciliation lifecycle, parent-owned resource management, and status reporting — see [Internals](internals.md). For lifecycle task orchestration (migrations, upgrades, drain strategies), see
 [Lifecycle](../user-guide/lifecycle.md).
 
-## Single Superset CRD Architecture
+## The Superset CRD Architecture
 
 The operator exposes one user-facing CRD: `Superset`. A single `Superset` resource defines the complete deployment. The parent controller resolves shared top-level configuration and per-component overrides into concrete Kubernetes resources: Deployments, Services, ConfigMaps, HPAs, PDBs, lifecycle task Jobs, networking, monitoring, and NetworkPolicies.
 
-### Why one CRD?
+In addition ot the main `Superset` resource, the two additional child CRDs of `SupersetDatabase` and `SupersetDataset` exist to facilitate connections to external databases. These connections are kept decouples from the main superset CRD and require the existence of the parent superset CR. However, the `Superset` resource is independent of the `SupersetDatabase` / `SupersetDataset` resources. As such, the `Superset` resource defines the majority of the deployment's resources with `SupersetDatabase` and `SupersetDataset` mainly defining external connections.
+
+### Why the one CRD for Superset?
 
 `Superset` is the reconciliation boundary for one Superset installation. The runtime components do not have independent desired state: they share instance configuration, secret material, database migration ordering, drain/maintenance behavior, rollout gates, and aggregate readiness. A lifecycle task can block or replace every component, and a component rollout may depend on lifecycle state that only the parent can evaluate.
 
 Because of that coupling, separate component CRDs would mostly expose internal controller decomposition as Kubernetes APIs. They would imply that components can be created, updated, or observed as independently managed custom resources, even though the controller cannot safely reconcile them without the parent's configuration, lifecycle, and rollout context.
 
-A single CRD matches the actual ownership model:
+A parent-child CRD matches the actual ownership model:
 
 - Users declare one desired state: the `Superset` resource.
 - The controller reconciles Deployments, Services, ConfigMaps, HPAs, PDBs, lifecycle task Jobs, networking, monitoring, and NetworkPolicies as parent-owned secondary resources.
 - The `Superset` status subresource is the canonical visibility surface for component readiness, resource references, lifecycle task progress, and failure messages.
+- `Superset` resource can persist with or without outside connections.
 
 This keeps the public API small, avoids partially managed intermediate custom resources, and makes `kubectl describe superset <name>` the place to inspect the state of the whole installation.
 
@@ -47,6 +50,10 @@ The implementation remains modular internally. Component descriptors, deployment
 For each enabled component, the parent controller renders any needed `superset_config.py`, merges top-level and per-component templates into a flat runtime spec, reconciles the parent-owned Kubernetes resources, and projects workload state back into `status.components`.
 
 Lifecycle tasks follow the same model: the parent resolves the task Job Pod spec, creates a parent-owned ConfigMap when needed, runs a parent-owned Job, and stores durable task state in `status.lifecycle`.
+
+#### SupersetDatabase and SupersetDataset
+
+The controllers of `SupersetDatabase` and `SupersetDataset` maintain and monitor the connection to external databases, syncing and importing information when needed. Thus, `SupersetDatabase` and `SupersetDataset` both provide sources of data to `Superset` while letting the deployment of `Superset` remain untouched.
 
 ---
 
@@ -187,12 +194,13 @@ For example, given a structured metastore configuration:
 ```yaml
 spec:
   metastore:
-    host: db.example.com
-    database: superset
-    username: superset
-    passwordFrom:
-      name: db-credentials
-      key: password
+    connection:
+      host: db.example.com
+      database: superset
+      username: superset
+      passwordFrom:
+        name: db-credentials
+        key: password
   config: |
     ROW_LIMIT = 10000
   celeryWorker:
