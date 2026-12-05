@@ -42,7 +42,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("postgres base", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 		}
 
@@ -72,7 +72,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("postgres exclude tables", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 			ExcludeTables:    []string{"logs", "tab_state"},
 			ExcludeTableData: []string{"query", "saved_query"},
@@ -97,7 +97,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("mysql base", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 		}
 
@@ -154,7 +154,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("mysql exclude tables", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 			ExcludeTables: []string{"logs", "tab_state"},
 		}
@@ -172,7 +172,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("mysql exclude table data", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 			ExcludeTables:    []string{"tab_state"},
 			ExcludeTableData: []string{"logs", "query"},
@@ -208,7 +208,7 @@ func TestBuildSeedScript(t *testing.T) {
 	t.Run("mysql no exclude table data keeps single pass", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 		}
 
@@ -223,7 +223,7 @@ func TestBuildSeedScript(t *testing.T) {
 		t.Run("postgres", func(t *testing.T) {
 			seed := &supersetv1alpha1.SeedTaskSpec{
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 				},
 				PostSeedSQL: []string{
 					"UPDATE report_schedule SET active = false",
@@ -247,7 +247,7 @@ func TestBuildSeedScript(t *testing.T) {
 		t.Run("mysql", func(t *testing.T) {
 			seed := &supersetv1alpha1.SeedTaskSpec{
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 				},
 				PostSeedSQL: []string{"UPDATE report_schedule SET active = 0"},
 			}
@@ -267,12 +267,12 @@ func TestBuildSeedScript(t *testing.T) {
 		payloads := []string{"x$(id)", "y`whoami`", `z"$(touch /tmp/pwn)"`}
 		for _, p := range payloads {
 			pg := buildPostgresSeedScript(&supersetv1alpha1.SeedTaskSpec{
-				Source:        supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+				Source:        supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 				ExcludeTables: []string{p},
 				PostSeedSQL:   []string{p},
 			})
 			my := buildMySQLSeedScript(&supersetv1alpha1.SeedTaskSpec{
-				Source:        supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+				Source:        supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 				ExcludeTables: []string{p},
 				PostSeedSQL:   []string{p},
 			})
@@ -315,7 +315,7 @@ func TestBuildSeedCommand(t *testing.T) {
 			Seed: &supersetv1alpha1.SeedTaskSpec{
 				Command: []string{"/bin/sh", "-c", "custom-seed-script.sh"},
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 				},
 			},
 		}
@@ -333,7 +333,7 @@ func TestBuildSeedCommand(t *testing.T) {
 		superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 			Seed: &supersetv1alpha1.SeedTaskSpec{
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 				},
 			},
 		}
@@ -356,7 +356,7 @@ func TestBuildSeedCommand(t *testing.T) {
 		superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 			Seed: &supersetv1alpha1.SeedTaskSpec{
 				Source: supersetv1alpha1.SeedSourceSpec{
-					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+					Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 				},
 			},
 		}
@@ -378,7 +378,7 @@ func TestBuildSeedTaskFlatSpec_CommandOnContainer(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader"), Password: new("secret")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader"), Password: new("secret")},
 			},
 		},
 	}
@@ -417,7 +417,7 @@ func TestReconcileLifecycleTask_SeedIgnoresBootstrapScript(t *testing.T) {
 			Lifecycle: &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{
 					Source: supersetv1alpha1.SeedSourceSpec{
-						Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader"), Password: &password},
+						Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader"), Password: &password},
 					},
 				},
 			},
@@ -463,7 +463,7 @@ func TestCollectSeedEnvVars(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Port: new(int32(5433)), Database: new("superset_prod"), Username: new("reader"), Password: &pw},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Port: new(int32(5433)), Database: new("superset_prod"), Username: new("reader"), Password: &pw},
 			},
 		},
 	}
@@ -474,12 +474,19 @@ func TestCollectSeedEnvVars(t *testing.T) {
 	envs := collectSeedEnvVars(superset)
 
 	envMap := make(map[string]string)
+	envsByName := make(map[string]corev1.EnvVar)
 	for _, e := range envs {
 		envMap[e.Name] = e.Value
+		envsByName[e.Name] = e
 	}
 
-	if envMap["SUPERSET_OPERATOR__SEED_SRC_HOST"] != "pg-prod.svc" {
-		t.Errorf("expected source host pg-prod.svc, got: %s", envMap["SUPERSET_OPERATOR__SEED_SRC_HOST"])
+	// hostFrom is the only way to set the source host under the nested
+	// SeedSourceSpec (inline host is forbidden), so the env var must carry a
+	// secretKeyRef, not a Value.
+	hostEnv := envsByName["SUPERSET_OPERATOR__SEED_SRC_HOST"]
+	if hostEnv.Value != "" || hostEnv.ValueFrom == nil || hostEnv.ValueFrom.SecretKeyRef == nil ||
+		hostEnv.ValueFrom.SecretKeyRef.Name != "seed-src" || hostEnv.ValueFrom.SecretKeyRef.Key != "host" {
+		t.Errorf("expected source host env var to use valueFrom.secretKeyRef seed-src/host, got: %+v", hostEnv)
 	}
 	if envMap["SUPERSET_OPERATOR__SEED_SRC_PORT"] != "5433" {
 		t.Errorf("expected source port 5433, got: %s", envMap["SUPERSET_OPERATOR__SEED_SRC_PORT"])
@@ -502,10 +509,6 @@ func TestCollectSeedEnvVars(t *testing.T) {
 }
 
 func TestCollectSeedEnvVars_SecretRef(t *testing.T) {
-	secretRef := func(name, key string) *corev1.SecretKeySelector {
-		return &corev1.SecretKeySelector{Name: name, Key: key}
-	}
-
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
@@ -547,7 +550,7 @@ func TestResolveSeedImage(t *testing.T) {
 	t.Run("default postgres", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 		}
 
@@ -562,7 +565,7 @@ func TestResolveSeedImage(t *testing.T) {
 		mysqlType := supersetv1alpha1.DatabaseTypeMySQL
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 		}
 
@@ -576,7 +579,7 @@ func TestResolveSeedImage(t *testing.T) {
 	t.Run("custom override", func(t *testing.T) {
 		seed := &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")},
 			},
 			Image: &supersetv1alpha1.ContainerImageSpec{
 				Repository: "my-registry/custom-tools",
@@ -630,7 +633,7 @@ func TestResolveSeedImage(t *testing.T) {
 				srcType := tt.srcType
 				seed := &supersetv1alpha1.SeedTaskSpec{
 					Source: supersetv1alpha1.SeedSourceSpec{
-						Connection: &supersetv1alpha1.ConnectionSpec{Host: new("src.svc"), Database: new("src"), Username: new("reader")},
+						Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("src"), Username: new("reader")},
 					},
 					Image: tt.image,
 				}
@@ -680,7 +683,7 @@ func TestIsTaskEnabled(t *testing.T) {
 			name: "seed present and not disabled",
 			spec: &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+					Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 				},
 			},
 			taskType: taskTypeSeed,
@@ -691,7 +694,7 @@ func TestIsTaskEnabled(t *testing.T) {
 			spec: &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{
 					Disabled: new(true),
-					Source:   supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+					Source:   supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 				},
 			},
 			taskType: taskTypeSeed,
@@ -799,7 +802,7 @@ func TestTaskRequiresDrain_Defaults(t *testing.T) {
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
-			Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+			Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 		},
 	}
 
@@ -1092,7 +1095,7 @@ func TestSeedInputs_ScheduleTickChangesChecksum(t *testing.T) {
 	after := time.Date(2026, 5, 11, 2, 1, 0, 0, time.UTC)
 
 	cronExpr := "0 2 * * *"
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 
 	r1 := &SupersetReconciler{Now: func() time.Time { return before }}
 	r2 := &SupersetReconciler{Now: func() time.Time { return after }}
@@ -1121,7 +1124,7 @@ func TestSeedInputs_ScheduleAndTrigger_BothContribute(t *testing.T) {
 	r := &SupersetReconciler{Now: func() time.Time { return now }}
 
 	cronExpr := "0 * * * *"
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 	trigger1 := "v1"
 	trigger2 := "v2"
 
@@ -1149,7 +1152,7 @@ func TestSeedInputs_ScheduleAndTrigger_BothContribute(t *testing.T) {
 
 func TestSeedInputs_TargetImageChangesChecksum(t *testing.T) {
 	r := &SupersetReconciler{}
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Image = supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.1.0rc3-dev"}
@@ -1173,7 +1176,7 @@ func TestSeedInputs_NoSchedule_StableChecksum(t *testing.T) {
 	now := time.Date(2026, 5, 11, 14, 0, 0, 0, time.UTC)
 	r := &SupersetReconciler{Now: func() time.Time { return now }}
 
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
@@ -1198,7 +1201,7 @@ func TestSeedInputs_ScheduleStableWithinWindow(t *testing.T) {
 	t2 := time.Date(2026, 5, 11, 14, 50, 0, 0, time.UTC)
 
 	cronExpr := "0 * * * *"
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
@@ -1224,7 +1227,7 @@ func TestPipelineChain_ScheduleTickPropagatesDownstream(t *testing.T) {
 	after := time.Date(2026, 5, 11, 2, 1, 0, 0, time.UTC)
 
 	cronExpr := "0 2 * * *"
-	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}}
+	source := supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}}
 
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
@@ -1283,7 +1286,7 @@ func TestScheduleRequeue_ComputesCorrectDuration(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			CronSchedule: &cronExpr,
-			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 		},
 	}
 
@@ -1301,7 +1304,7 @@ func TestScheduleRequeue_NoSchedule(t *testing.T) {
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
-			Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+			Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 		},
 	}
 
@@ -1321,7 +1324,7 @@ func TestScheduleRequeue_DisabledSeed(t *testing.T) {
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			Disabled:     new(true),
 			CronSchedule: &cronExpr,
-			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 		},
 	}
 
@@ -1411,7 +1414,7 @@ func TestAllTasksStillComplete_WithSeedSchedule(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			CronSchedule: &cronExpr,
-			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("prod-db"), Database: new("superset"), Username: new("reader")}},
+			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset"), Username: new("reader")}},
 		},
 		Migrate: &supersetv1alpha1.MigrateTaskSpec{},
 		Init:    &supersetv1alpha1.InitTaskSpec{},
@@ -1691,7 +1694,7 @@ func TestIsTaskEnabled_InvalidCronScheduleGatesSeed(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			CronSchedule: &badExpr,
-			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("h"), Database: new("d"), Username: new("u")}},
+			Source:       supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u")}},
 		},
 	}
 
@@ -1722,7 +1725,7 @@ func TestCollectSeedEnvVars_ProductionDropsInlinePasswords(t *testing.T) {
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{
 			Source: supersetv1alpha1.SeedSourceSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("d"), Username: new("u"), Password: new("inline-src")},
+				Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("d"), Username: new("u"), Password: new("inline-src")},
 			},
 		},
 	}
@@ -1748,7 +1751,7 @@ func TestGateOnSeedEnvironment(t *testing.T) {
 				Lifecycle: &supersetv1alpha1.LifecycleSpec{
 					Seed: &supersetv1alpha1.SeedTaskSpec{
 						Disabled: seedDisabled,
-						Source:   supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("src")}},
+						Source:   supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host")}},
 					},
 				},
 			},
@@ -1804,7 +1807,7 @@ func TestSeed_UsesMetastoreDatabaseType(t *testing.T) {
 		Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql.svc"), Database: new("superset"), Username: new("superset")},
 	}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{
-		Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("mysql-prod.svc"), Database: new("superset_prod"), Username: new("reader")}},
+		Source: supersetv1alpha1.SeedSourceSpec{Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader")}},
 	}}
 
 	if cmd := r.buildSeedCommand(superset); len(cmd) != 3 || !strings.Contains(cmd[2], "mysqldump") {
@@ -1838,5 +1841,27 @@ func TestSeedSourceChecksumInput_PreservesLegacyShape(t *testing.T) {
 	want := `{"type":"MySQL","host":"src","database":"superset","username":"reader"}`
 	if string(got) != want {
 		t.Errorf("checksum input JSON =\n  %s\nwant\n  %s", got, want)
+	}
+}
+
+// The nested SeedSourceSpec projects onto the legacy checksum shape: the
+// type comes from the metastore, Host is always empty (inline host is
+// forbidden), and the SecretKeySelectors serialize as name+key only so Secret
+// values never contribute to the checksum.
+func TestSeedSourceChecksumInputFrom_FlatProjection(t *testing.T) {
+	mysqlType := supersetv1alpha1.DatabaseTypeMySQL
+	src := supersetv1alpha1.SeedSourceSpec{
+		Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), PortFrom: secretRef("seed-src", "port"), DatabaseFrom: secretRef("seed-src", "dbname"), UsernameFrom: secretRef("seed-src", "user"), PasswordFrom: secretRef("seed-src", "password")},
+	}
+
+	got, err := json.Marshal(seedSourceChecksumInputFrom(src, &mysqlType))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"MySQL","hostFrom":{"name":"seed-src","key":"host"},"portFrom":{"name":"seed-src","key":"port"},` +
+		`"databaseFrom":{"name":"seed-src","key":"dbname"},"usernameFrom":{"name":"seed-src","key":"user"},` +
+		`"passwordFrom":{"name":"seed-src","key":"password"}}`
+	if string(got) != want {
+		t.Errorf("projected checksum input JSON =\n  %s\nwant\n  %s", got, want)
 	}
 }

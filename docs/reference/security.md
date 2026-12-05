@@ -37,9 +37,11 @@ A `Superset` CR controls all of the above plus arbitrary Python configuration vi
 
 Supervised upgrade approval is object-local and uses the `superset.apache.org/approve-upgrade` annotation on the `Superset` CR. This is not a separate authorization boundary from `Superset` write access: anyone with permission to patch or update the `Superset` resource can approve an image change by setting the annotation to the approval token recorded in `status.lifecycle.upgrade.approvalToken`. Clusters that need a distinct approver role that cannot modify the parent CR spec should enforce that separation with an external admission policy or a separate approval API.
 
-### Single Public CRD
+### The Public CRDs
 
-The operator exposes one public custom resource, `Superset`. Component Deployments, Services, ConfigMaps, HPAs, PDBs, lifecycle task Jobs, networking, monitoring, and NetworkPolicies are reconciled as parent-owned Kubernetes resources. The `superset-editor-role`, `superset-admin-role`, and `superset-viewer-role` ClusterRoles bundled with the Kustomize install (the Helm chart does not ship them) therefore only need permissions for the `supersets` resource and its status subresource.
+The operator exposes one primary public custom resource, `Superset`. Component Deployments, Services, ConfigMaps, HPAs, PDBs, lifecycle task Jobs, networking, monitoring, and NetworkPolicies are reconciled as parent-owned Kubernetes resources. The `superset-editor-role`, `superset-admin-role`, and `superset-viewer-role` ClusterRoles bundled with the Kustomize install (the Helm chart does not ship them) therefore only need permissions for the `supersets` resource and its status subresource.
+
+The operator can also expose two other public custom resources, `SupersetDatabase` and `SupersetDataset`. These serve only to feed information to the `Superset` resources information from external databases, unable to touch or change anything in `Superset`.
 
 ### ServiceAccount Selection Is Part of CR Write Access
 
@@ -51,7 +53,7 @@ CR authors can set `serviceAccount.name` with `serviceAccount.create: false` to 
 
 The operator enforces a strict separation between hardened modes (Production and Staging) and Development:
 
-- **Production/Staging** (`environment: Production` is the default; `Staging` keeps the same secret rules but allows the destructive `seed` task): Inline `secretKey`, `previousSecretKey`, `metastore.uri`, `metastore.password`, `valkey.password`, websocket `config`, and `lifecycle.seed.source.password` are rejected by CRD CEL validation rules. Users reference Secret keys via the corresponding `*From` fields; structured metastore and Valkey connection fields also accept `*From` selectors for provisioner-owned connection details. The operator wires env-backed selectors as `valueFrom.secretKeyRef` (websocket `configFrom` is mounted as a file).
+- **Production/Staging** (`environment: Production` is the default; `Staging` keeps the same secret rules but allows the destructive `seed` task): Inline `secretKey`, `previousSecretKey`, `metastore.uri`, `metastore.connection.password`, `valkey.connection.password`, websocket `config`, and `lifecycle.seed.source.connection.password` are rejected by CRD CEL validation rules. Users reference Secret keys via the corresponding `*From` fields; structured metastore and Valkey connection fields also accept `*From` selectors for provisioner-owned connection details. The operator wires env-backed selectors as `valueFrom.secretKeyRef` (websocket `configFrom` is mounted as a file).
 - **Development** (`environment: Development`): Inline secrets are allowed for local development convenience. Additionally, `lifecycle.init.adminUser` and `lifecycle.init.loadExamples` are permitted — these create a default admin account and load sample data during initialization. Admin credentials from `adminUser` are stored as plain-text environment variables on the parent Superset CR and the resulting task Pod spec (visible to anyone with read access to these resources in the namespace). The admin password also appears in the Pod's process arguments via shell expansion.
 
 Outside Development, the controller also re-checks the environment before using inline secrets, `adminUser`, or `loadExamples`, so a resource that bypasses CEL (for example on clusters older than Kubernetes 1.25, which ignore CRD validation rules) still cannot use them.
@@ -87,7 +89,7 @@ All validation is enforced via [CEL](https://kubernetes.io/docs/reference/using-
 
 Key rules:
 
-- **Production/Staging secret rejection:** Inline `secretKey`, `previousSecretKey`, `metastore.uri`, `metastore.password`, `valkey.password`, websocket `config`, and `lifecycle.seed.source.password` are rejected outside Development mode
+- **Production/Staging secret rejection:** Inline `secretKey`, `previousSecretKey`, `metastore.connection.uri`, `metastore.connection.password`, `valkey.password`, websocket `config`, and `lifecycle.seed.source.password` are rejected outside Development mode
 - **Development-only init steps:** `lifecycle.init.adminUser` and `lifecycle.init.loadExamples` are rejected outside Development
 - **No in-place exit from Production:** a Production resource cannot be switched to Development or Staging in place, because that would re-enable inline secrets and the destructive seed against production Secret references. Delete and recreate it instead. (Staging can be switched to Development in place.)
 - **Staging seed boundary:** `lifecycle.seed` is allowed only in Development or Staging because it performs a destructive target database drop

@@ -475,14 +475,6 @@ renders the full install manifests:
       - apiGroups:
           - superset.apache.org
         resources:
-          - supersets/status
-        verbs:
-          - get
-          - patch
-          - update
-      - apiGroups:
-          - superset.apache.org
-        resources:
           - supersets/finalizers
         verbs:
           - update
@@ -495,6 +487,25 @@ renders the full install manifests:
           - list
           - patch
           - watch
+      - apiGroups:
+          - superset.apache.org
+        resources:
+          - supersetdatabases
+          - supersetdatasets
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - superset.apache.org
+        resources:
+          - supersetdatabases/status
+          - supersetdatasets/status
+          - supersets/status
+        verbs:
+          - get
+          - patch
+          - update
   13: |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: Role
@@ -625,14 +636,6 @@ renders the full install manifests:
       - apiGroups:
           - superset.apache.org
         resources:
-          - supersets/status
-        verbs:
-          - get
-          - patch
-          - update
-      - apiGroups:
-          - superset.apache.org
-        resources:
           - supersets/finalizers
         verbs:
           - update
@@ -645,6 +648,25 @@ renders the full install manifests:
           - list
           - patch
           - watch
+      - apiGroups:
+          - superset.apache.org
+        resources:
+          - supersetdatabases
+          - supersetdatasets
+        verbs:
+          - get
+          - list
+          - watch
+      - apiGroups:
+          - superset.apache.org
+        resources:
+          - supersetdatabases/status
+          - supersetdatasets/status
+          - supersets/status
+        verbs:
+          - get
+          - patch
+          - update
   14: |
     apiVersion: rbac.authorization.k8s.io/v1
     kind: RoleBinding

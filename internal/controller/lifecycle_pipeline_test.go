@@ -68,7 +68,7 @@ func TestLifecyclePipeline_FullSuccess(t *testing.T) {
 			Lifecycle: &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{
 					Source: supersetv1alpha1.SeedSourceSpec{
-						Connection: &supersetv1alpha1.ConnectionSpec{Host: new("pg-prod.svc"), Database: new("superset_prod"), Username: new("reader"), PasswordFrom: &corev1.SecretKeySelector{
+						Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader"), PasswordFrom: &corev1.SecretKeySelector{
 							Name: "src-secret",
 							Key:  "password",
 						}},

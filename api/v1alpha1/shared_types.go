@@ -201,7 +201,7 @@ type ConnectionSpec struct {
 	// +optional
 	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
 
-	// Database port, defaults per type (metastore.type in the case of SeedSourceSpec)
+	// Database port, defaults per type
 	// (5432 for PostgreSQL, 3306 for MySQL)
 	// when Port and PortFrom are unset.
 	// +optional
@@ -298,14 +298,13 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.password) && has(self.connection.passwordFrom))",message="password and passwordFrom are mutually exclusive"
 type ValkeySpec struct {
 	// Valkey connection configuration.
-	// Key things:
-	// - Includes (as well as their secret references)
-	//   - Host
-	//   - Port
-	//   - Username
-	//   - Password
-	//   - Database name (extra, can be ignored)
-	// - Default port number of 6379 at runtime when neither port nor
+	// Includes (as well as their secret references):
+	// - Host
+	// - Port
+	// - Username
+	// - Password
+	// - Database name (extra, can be ignored) 
+	// Default port number of 6379 at runtime when neither port nor
 	// portFrom is set.
 	// +optional
 	Connection *ConnectionSpec `json:"connection,omitempty"`

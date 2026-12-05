@@ -63,11 +63,12 @@ spec:
   # database if it does not already exist (idempotent).
   metastore:
     type: PostgreSQL
-    host: postgres
-    port: 5432
-    database: superset
-    username: superset
-    password: superset
+    connection:
+      host: postgres
+      port: 5432
+      database: superset
+      username: superset
+      password: superset
     createDatabase: true
 
   # Valkey drives cache, Celery broker/results, and the thumbnail cache. The
@@ -75,9 +76,10 @@ spec:
   # RESULTS_BACKEND automatically. Cache sub-specs below are shown explicitly to
   # demonstrate the knobs; broker/result backends use their defaults.
   valkey:
-    host: valkey
-    port: 6379
-    password: superset
+    connection:
+      host: valkey
+      port: 6379
+      password: superset
     cache:
       database: 1
       defaultTimeout: 300

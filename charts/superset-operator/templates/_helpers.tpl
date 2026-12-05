@@ -148,9 +148,6 @@ desired indentation.
   resources: [poddisruptionbudgets]
   verbs: [create, delete, get, list, patch, update, watch]
 - apiGroups: [superset.apache.org]
-  resources: [supersets/status]
-  verbs: [get, patch, update]
-- apiGroups: [superset.apache.org]
   resources: [supersets/finalizers]
   verbs: [update]
 - apiGroups: [superset.apache.org]
@@ -160,6 +157,6 @@ desired indentation.
   resources: [supersetdatabases, supersetdatasets]
   verbs: [get, list, watch]
 - apiGroups: [superset.apache.org]
-  resources: [supersetdatabases/status, supersetdatasets/status]
+  resources: [supersetdatabases/status, supersetdatasets/status, supersets/status]
   verbs: [get, patch, update]
 {{- end }}

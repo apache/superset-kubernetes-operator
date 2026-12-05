@@ -36,8 +36,9 @@ spec:
   metastore:
     uri: postgresql+psycopg2://superset:superset@postgres:5432/superset
   valkey:
-    host: valkey
-    password: superset
+    connection:
+      host: valkey
+      password: superset
   featureFlags:
     ENABLE_TEMPLATE_PROCESSING: true
   webServer: {}

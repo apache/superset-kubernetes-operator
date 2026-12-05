@@ -26,7 +26,7 @@
 #
 # Prefer Helm? The Bitnami charts provide the same services with auth flags.
 # Set fullnameOverride so the Service names match the sample (or update
-# spec.metastore.host / spec.valkey.host to the chart's Service names):
+# spec.metastore.connection.host / spec.valkey.connection.host to the chart's Service names):
 #
 #   helm install postgres oci://registry-1.docker.io/bitnamicharts/postgresql \
 #     --set auth.username=superset --set auth.password=superset \
@@ -143,7 +143,7 @@ spec:
       containers:
         - name: valkey
           image: valkey/valkey:8-alpine
-          # Require a password (matches spec.valkey.password in the sample) and
+          # Require a password (matches spec.valkey.connection.password in the sample) and
           # disable on-disk persistence for an ephemeral dev cache.
           command: ["valkey-server", "--requirepass", "superset", "--save", ""]
           ports:
