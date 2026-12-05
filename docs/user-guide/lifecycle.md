@@ -90,12 +90,15 @@ spec:
     seed:
       cronSchedule: "0 2 * * *"  # daily at 2 AM UTC
       source:
-        host: postgres-prod.db.svc
-        database: superset_prod
-        username: prod_reader
-        passwordFrom:
-          name: prod-reader-creds
-          key: password
+        connection:
+          hostFrom:
+            name: prod-reader-connection
+            key: host
+          database: superset_prod
+          username: prod_reader
+          passwordFrom:
+            name: prod-reader-creds
+            key: password
 ```
 
 When a schedule is configured, the operator automatically re-runs the full lifecycle pipeline (seed → migrate → rotate → init) each time a cron tick boundary is crossed. The `trigger` field remains functional for manual overrides on top of the schedule — both contribute independently.
@@ -451,31 +454,33 @@ spec:
     key: secret-key
   metastore:
     type: PostgreSQL
-    host: postgres-staging.db.svc
-    database: superset_staging
-    username: superset_admin         # needs CREATEDB rights
-    passwordFrom:
-      name: staging-db-creds
-      key: password
+    connection:
+      host: postgres-staging.db.svc
+      database: superset_staging
+      username: superset_admin         # needs CREATEDB rights
+      passwordFrom:
+        name: staging-db-creds
+        key: password
   lifecycle:
     seed:
       trigger: "2026-05-09-v1"       # change to re-seed
       source:
-        hostFrom:
-          name: prod-reader-connection
-          key: host
-        portFrom:
-          name: prod-reader-connection
-          key: port
-        databaseFrom:
-          name: prod-reader-connection
-          key: dbname
-        usernameFrom:
-          name: prod-reader-connection
-          key: user                  # read-only on production
-        passwordFrom:
-          name: prod-reader-creds
-          key: password
+        connection:
+          hostFrom:
+            name: prod-reader-connection
+            key: host
+          portFrom:
+            name: prod-reader-connection
+            key: port
+          databaseFrom:
+            name: prod-reader-connection
+            key: dbname
+          usernameFrom:
+            name: prod-reader-connection
+            key: user                  # read-only on production
+          passwordFrom:
+            name: prod-reader-creds
+            key: password
       excludeTables:
         - tab_state
       excludeTableData:
@@ -518,12 +523,15 @@ spec:
         repository: my-registry/custom-tools
         tag: "v1"
       source:
-        host: postgres-prod.db.svc
-        database: superset_prod
-        username: prod_reader
-        passwordFrom:
-          name: prod-reader-creds
-          key: password
+        connection:
+          hostFrom:
+            name: prod-reader-connection
+            key: host
+          database: superset_prod
+          username: prod_reader
+          passwordFrom:
+            name: prod-reader-creds
+            key: password
 ```
 
 When a custom command is set, the operator still injects all env vars (`SUPERSET_OPERATOR__SEED_SRC_*` and `SUPERSET_OPERATOR__DB_*`) so your script can use them.

@@ -61,8 +61,9 @@ func (r *SupersetReconciler) seedInputs(superset *supersetv1alpha1.Superset) any
 // same reason (it moved from the source spec to the metastore).
 type seedSourceChecksumInput struct {
 	Type *supersetv1alpha1.DatabaseType `json:"type,omitempty"`
-	// Flat connection fields mirroring the pre-connection-refactor
-	// SeedSourceSpec — see seedSourceChecksumInputFrom.
+	// Host is kept for checksum-shape compatibility with pre-refactor
+	// operators; the current SeedSourceSpec forbids inline host, so it is
+	// always empty.
 	Host string `json:"host,omitempty"`
 	// Reference to a Secret key containing the source database hostname.
 	// Mutually exclusive with host.
@@ -102,7 +103,9 @@ type seedSourceChecksumInput struct {
 
 // seedSourceChecksumInputFrom projects the current SeedSourceSpec onto the
 // legacy flat checksum shape (see seedSourceChecksumInput) so the serialized
-// checksum input is identical to what pre-refactor operators produced.
+// checksum input is identical to what pre-refactor operators produced. The
+// SecretKeySelectors serialize as name+key only, so Secret values never
+// contribute to the checksum.
 func seedSourceChecksumInputFrom(src supersetv1alpha1.SeedSourceSpec, dbType *supersetv1alpha1.DatabaseType) seedSourceChecksumInput {
 	in := seedSourceChecksumInput{Type: dbType}
 	if src.Connection != nil {
@@ -241,7 +244,11 @@ func collectSeedEnvVars(superset *supersetv1alpha1.Superset) []corev1.EnvVar {
 	spec := &superset.Spec
 	isDev := isDevEnvironment(spec)
 
-	// Source env vars.
+	// Source env vars. CEL validation enforces the required field
+	// combinations on the source connection (hostFrom is required and
+	// inline host is not allowed; database/databaseFrom and
+	// username/usernameFrom pairs are each exactly one), so each var
+	// below always resolves from exactly one of its sources.
 	if seed.Source.Connection != nil {
 		src := seed.Source.Connection
 		envs = append(envs, literalOrSecretEnv(naming.EnvSeedSrcHost, src.Host, src.HostFrom))

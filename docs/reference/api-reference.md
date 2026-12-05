@@ -356,7 +356,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `host` _string_ | The database hostname. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database hostname. Mutually exclusive with Host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Database port, defaults per type (metastore.type in the case of SeedSourceSpec) (5432 for PostgreSQL, 3306 for MySQL) when Port and PortFrom are unset. |  | Optional: \{\} <br /> |
+| `port` _integer_ | Database port, defaults per type (5432 for PostgreSQL, 3306 for MySQL) when Port and PortFrom are unset. |  | Optional: \{\} <br /> |
 | `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database port as a decimal string. Mutually exclusive with Port. |  | Optional: \{\} <br /> |
 | `database` _string_ | The database name to connect to. |  | MinLength: 1 <br />Optional: \{\} <br /> |
 | `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database name. Mutually exclusive with Database. |  | Optional: \{\} <br /> |
@@ -854,16 +854,6 @@ _Appears in:_
 | `uriFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the full SQLAlchemy URI. Mutually exclusive with uri and structured fields. |  | Optional: \{\} <br /> |
 | `type` _[DatabaseType](#databasetype)_ | Database type. Determines the SQLAlchemy dialect and default driver. | PostgreSQL | Enum: [PostgreSQL MySQL] <br />Optional: \{\} <br /> |
 | `driver` _string_ | SQLAlchemy driver name for structured mode. When omitted, PostgreSQL uses psycopg2 and MySQL uses mysqldb. Set this to a driver installed in the Superset image, such as psycopg, pg8000, pymysql, or mysqlconnector. The operator selects the SQLAlchemy scheme only; it does not install Python driver packages into the image. |  | Pattern: `^[A-Za-z0-9_]+$` <br />Optional: \{\} <br /> |
-| `host` _string_ | Database hostname. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL). |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
-| `database` _string_ | Database name. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database name. Mutually exclusive with database. |  | Optional: \{\} <br /> |
-| `username` _string_ | Database username. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database username. Mutually exclusive with username. |  | Optional: \{\} <br /> |
-| `password` _string_ | Database password. In Staging or Production, CRD validation rejects plain text passwords — use passwordFrom to reference a Kubernetes Secret. |  | Optional: \{\} <br /> |
-| `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the database password. Mutually exclusive with password. |  | Optional: \{\} <br /> |
 | `connection` _[ConnectionSpec](#connectionspec)_ | Common Connection configuration elements currently includes (Host, Port, Database, Username, Password) |  | Optional: \{\} <br /> |
 | `createDatabase` _boolean_ | CreateDatabase, when true, instructs the operator to attach a one-shot init container to the migrate Job that issues `CREATE DATABASE` against the server before `superset db upgrade` runs. Existing databases are detected and the step becomes a no-op. Requires the configured metastore user to hold CREATEDB (PostgreSQL) or CREATE (MySQL) privilege on the server. Only valid with structured metastore (host, database, and username, supplied literally or through their From selectors); rejected when uri or uriFrom is set. |  | Optional: \{\} <br /> |
 
@@ -1226,18 +1216,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `type` _string_ | Database type: PostgreSQL (default) or MySQL. | PostgreSQL | Enum: [PostgreSQL MySQL] <br />Optional: \{\} <br /> |
-| `connection` _[ConnectionSpec](#connectionspec)_ | Connection specification, includes host, port, database, username and password |  | Optional: \{\} <br /> |
-| `host` _string_ | Source database hostname. Mutually exclusive with hostFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
-| `database` _string_ | Database name on the source server. Mutually exclusive with databaseFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `databaseFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database name. Mutually exclusive with database. |  | Optional: \{\} <br /> |
-| `username` _string_ | Username for the source database (should have read-only access). Mutually exclusive with usernameFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the source database username. Mutually exclusive with username. |  | Optional: \{\} <br /> |
-| `password` _string_ | Password for the source database (Development mode only). In Staging, use passwordFrom to reference a Kubernetes Secret. |  | Optional: \{\} <br /> |
-| `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | PasswordFrom references a Secret containing the source database password. |  | Optional: \{\} <br /> |
+| `connection` _[ConnectionSpec](#connectionspec)_ | Connection specification for the source database. hostFrom is required; inline host is not allowed. Port, database, username, and password each take a literal or their Secret-backed counterpart. |  | Optional: \{\} <br /> |
 
 
 #### SeedTaskSpec
@@ -1784,14 +1763,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `host` _string_ | Valkey server hostname. Mutually exclusive with hostFrom. |  | MinLength: 1 <br />Optional: \{\} <br /> |
-| `hostFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey server hostname. Mutually exclusive with host. |  | Optional: \{\} <br /> |
-| `port` _integer_ | Valkey server port. Defaults to 6379 at runtime when neither port nor portFrom is set. |  | Maximum: 65535 <br />Minimum: 1 <br />Optional: \{\} <br /> |
-| `portFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey server port as a decimal string. Mutually exclusive with port. |  | Optional: \{\} <br /> |
-| `username` _string_ | Valkey username. Useful for Redis ACL or managed Redis-compatible services. |  | Optional: \{\} <br /> |
-| `usernameFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey username. Mutually exclusive with username. |  | Optional: \{\} <br /> |
-| `password` _string_ | Plain text password. Only allowed in Development mode — use passwordFrom in Staging or Production. |  | Optional: \{\} <br /> |
-| `passwordFrom` _[SecretKeySelector](https://pkg.go.dev/k8s.io/api/core/v1#SecretKeySelector)_ | Reference to a Secret key containing the Valkey password. Mutually exclusive with password. |  | Optional: \{\} <br /> |
+| `connection` _[ConnectionSpec](#connectionspec)_ | Valkey connection configuration. Includes (as well as their secret references): - Host - Port - Username - Password - Database name (extra, can be ignored) Default port number of 6379 at runtime when neither port nor portFrom is set. |  | Optional: \{\} <br /> |
 | `ssl` _[ValkeySSLSpec](#valkeysslspec)_ | SSL/TLS configuration. When set, enables SSL for the Valkey connection. |  | Optional: \{\} <br /> |
 | `cache` _[ValkeyCacheSpec](#valkeycachespec)_ | General cache (CACHE_CONFIG). Default: db=1, prefix="superset_", timeout=300s. |  | Optional: \{\} <br /> |
 | `dataCache` _[ValkeyCacheSpec](#valkeycachespec)_ | Data/query results cache (DATA_CACHE_CONFIG). Default: db=2, prefix="superset_data_", timeout=86400s. |  | Optional: \{\} <br /> |

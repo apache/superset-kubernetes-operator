@@ -75,11 +75,12 @@ spec:
   environment: Development
   secretKey: thisIsNotSecure_changeInProduction!
   metastore:
-    host: postgres
-    port: 5432
-    database: superset
-    username: superset
-    password: superset
+    connection:
+      host: postgres
+      port: 5432
+      database: superset
+      username: superset
+      password: superset
   webServer: {}
 ```
 
