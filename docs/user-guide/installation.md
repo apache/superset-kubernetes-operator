@@ -248,7 +248,8 @@ spec:
       key: uri
 
   valkey:
-    host: valkey.default.svc
+    connection:
+      host: valkey.default.svc
 
   webServer:
     replicas: 2
@@ -267,7 +268,7 @@ The operator will create the CeleryWorker and CeleryBeat Deployments and their C
 
 ## Upgrading the operator
 
-Helm installs the `Superset` CRD from the chart's `crds/` directory on first install, but [`helm upgrade` never updates it](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/#some-caveats-and-explanations). Apply the new version's CRD before upgrading the chart:
+Helm installs the `Superset`, `SupersetDatabase` and `SupersetDataset` CRDs from the chart's `crds/` directory on first install, but [`helm upgrade` never updates it](https://helm.sh/docs/chart_best_practices/custom_resource_definitions/#some-caveats-and-explanations). Apply the new version's CRD before upgrading the chart:
 
 ```bash
 helm show crds oci://ghcr.io/apache/superset-kubernetes-operator/charts/superset-operator \

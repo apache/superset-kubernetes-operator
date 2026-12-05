@@ -25,6 +25,7 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -134,7 +135,7 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		setAvailable(metav1.ConditionTrue, "Imported", "Dataset is registered in Superset")
 		return finish(ctrl.Result{})
 	case importJobFailed:
-		previousAvailable := metav1.FindStatusCondition(dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable)
+		previousAvailable := meta.FindStatusCondition(dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable)
 		failureRecorded := previousAvailable != nil && previousAvailable.Reason == "ImportFailed" && job != nil && dataset.Status.JobUID == string(job.UID)
 		if !failureRecorded { dataset.Status.RetryCount++ }
 		setAvailable(metav1.ConditionFalse, "ImportFailed", fmt.Sprintf("Import Job failed (attempt %d of %d)", dataset.Status.RetryCount, maxImportRetries))

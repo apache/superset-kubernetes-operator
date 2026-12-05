@@ -30,6 +30,7 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -103,12 +104,12 @@ func jobCompleteOrFailed(job *batchv1.Job) bool {
 }
 
 func conditionTrue(conditions []metav1.Condition, conditionType string) bool {
-	c := metav1.FindStatusCondition(conditions, conditionType)
+	c := meta.FindStatusCondition(conditions, conditionType)
 	return c != nil && c.Status == metav1.ConditionTrue
 }
 
 func conditionObserved(conditions []metav1.Condition, conditionType string, generation int64) bool {
-	c := metav1.FindStatusCondition(conditions, conditionType)
+	c := meta.FindStatusCondition(conditions, conditionType)
 	return c != nil && c.ObservedGeneration == generation
 }
 
