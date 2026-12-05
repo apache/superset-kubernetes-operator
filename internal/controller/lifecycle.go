@@ -172,6 +172,13 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	upgradeInProgress := lastImage != "" && currentImage != lastImage
 	parentLifecyclePhase := lifecycleParentPhase(upgradeInProgress)
 
+	// Detect the direction of the image change (upgrade, downgrade, same
+	// release, or unknown for non-SemVer tags). Detection only for now; the
+	// version policy decides what to do with a downgrade.
+	if upgradeInProgress {
+		classifyImageChange(ctx, superset, lastImage, currentImage)
+	}
+
 	// Enforce supervised upgrade approval. A gated change waits for the approval
 	// annotation, whose update re-triggers reconcile; the caller's periodic
 	// requeue is only a fallback.
@@ -492,6 +499,30 @@ func (r *SupersetReconciler) checkUpgradeGates(
 	}
 
 	return false
+}
+
+// classifyImageChange reports how moving the lifecycle image from lastImage
+// to currentImage changes the Superset release, and logs the result. It only
+// detects: the result is meant for the version policy and never blocks or
+// alters the lifecycle on its own.
+//
+// It logs at Info only the first time a given change is seen. Until
+// checkUpgradeGates records it, the change has no matching upgrade context.
+// Later reconciles of the same change log at V(1), so a long migrate doesn't
+// repeat the message on every requeue.
+func classifyImageChange(ctx context.Context, superset *supersetv1alpha1.Superset, lastImage, currentImage string) ImageChange {
+	change := compareImages(lastImage, currentImage)
+
+	log := logf.FromContext(ctx)
+	firstSeen := !upgradeContextMatches(superset.Status.Lifecycle.Upgrade,
+		tagFromImageRef(lastImage), tagFromImageRef(currentImage),
+		upgradeApprovalToken(lastImage, currentImage))
+	if firstSeen && change == ImageChangeDowngrade {
+		log.Info("Lifecycle image change is a downgrade", "from", lastImage, "to", currentImage)
+	} else {
+		log.V(1).Info("Classified lifecycle image change", "from", lastImage, "to", currentImage, "change", change)
+	}
+	return change
 }
 
 func upgradeContextMatches(
