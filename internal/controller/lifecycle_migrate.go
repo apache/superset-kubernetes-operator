@@ -34,6 +34,9 @@ import (
 // the recorded image rather than a parsed version keeps checksums computed by
 // earlier operator releases valid, so upgrading the operator doesn't re-run
 // migrate. Tags whose release can't be determined re-run migrate on any change.
+// Only a completed migrate is reused: a failed one (say, on a lean image
+// without database drivers) must re-run on another build of the release,
+// even after its Job is gone and nothing else would retry it.
 //
 // When
 // createDatabase is true, the migrate Job carries a create-database init

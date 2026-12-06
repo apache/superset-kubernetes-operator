@@ -249,6 +249,83 @@ func TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease(t *testing.
 	})
 }
 
+// TestLifecyclePipeline_FailedMigrateReRunsOnSameReleaseVariant covers a
+// migrate that failed permanently on one build of a release, such as a lean
+// image without database drivers. Switching to another build of the same
+// release must re-run migrate: only a completed migrate is reused for a
+// same-release change, so the failed run's checksum is never matched.
+//
+// While the failed Job exists, its pod spec differs from the new image's and
+// that alone retries the task. Once the Job is gone (deleted by hand or by
+// Job retention), the checksum is the only signal left.
+func TestLifecyclePipeline_FailedMigrateReRunsOnSameReleaseVariant(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		deleteFailedJob bool
+	}{
+		{name: "failed job still present"},
+		{name: "failed job deleted", deleteFailedJob: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := testScheme(t)
+			maxRetries := int32(1)
+			superset := &supersetv1alpha1.Superset{
+				Name: "test", Namespace: "default", UID: "uid-1",
+				Spec: supersetv1alpha1.SupersetSpec{
+					Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "5.0.0"},
+					Lifecycle: &supersetv1alpha1.LifecycleSpec{
+						Migrate: &supersetv1alpha1.MigrateTaskSpec{MaxRetries: &maxRetries},
+					},
+				},
+			}
+			c := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(superset).
+				WithStatusSubresource(&supersetv1alpha1.Superset{}).
+				Build()
+			r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(100)}
+			ctx := context.Background()
+			migrateJobName := taskJobName(superset.Name, taskTypeMigrate)
+
+			driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate, taskTypeInit)
+
+			// Upgrade to a lean build of a new release; its migrate fails for good.
+			superset.Spec.Image.Tag = "6.0.0-lean"
+			failed := false
+			for range 20 {
+				res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+				require.NoError(t, err)
+				if res.TerminalFailure {
+					failed = true
+					break
+				}
+				job, err := getTaskJob(t, c, superset.Namespace, migrateJobName)
+				require.NoError(t, err)
+				if job != nil && !jobComplete(job) && !jobFailed(job) {
+					markJobFailed(t, c, job)
+				}
+			}
+			require.True(t, failed, "expected migrate on the lean image to fail permanently")
+			require.EqualValues(t, "Failed", superset.Status.Lifecycle.Migrate.State)
+			require.Equal(t, "apache/superset:6.0.0-lean", superset.Status.Lifecycle.Migrate.Image)
+
+			if tt.deleteFailedJob {
+				job, err := getTaskJob(t, c, superset.Namespace, migrateJobName)
+				require.NoError(t, err)
+				require.NotNil(t, job)
+				require.NoError(t, c.Delete(ctx, job))
+			}
+
+			// The -dev build of the same release re-runs migrate and completes.
+			superset.Spec.Image.Tag = "6.0.0-dev"
+			driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate, taskTypeInit)
+			assert.EqualValues(t, "Complete", superset.Status.Lifecycle.Migrate.State)
+			assert.Equal(t, "apache/superset:6.0.0-dev", superset.Status.Lifecycle.Migrate.Image)
+			assert.Equal(t, "apache/superset:6.0.0-dev", superset.Status.LastLifecycleImage)
+		})
+	}
+}
+
 func TestLifecyclePipeline_LogLevelAppliesOnTriggeredRerun(t *testing.T) {
 	scheme := testScheme(t)
 	initialLevel := supersetv1alpha1.LogLevelInfo
@@ -367,6 +444,23 @@ func markJobSucceeded(t *testing.T, c client.Client, job *batchv1.Job) {
 	}}
 	if err := c.Status().Update(context.Background(), job); err != nil {
 		t.Fatalf("marking %s job succeeded: %v", job.Name, err)
+	}
+}
+
+func markJobFailed(t *testing.T, c client.Client, job *batchv1.Job) {
+	t.Helper()
+	now := metav1.Now()
+	job.Status.Failed = 1
+	job.Status.StartTime = &now
+	job.Status.Conditions = []batchv1.JobCondition{{
+		Type:               batchv1.JobFailed,
+		Status:             corev1.ConditionTrue,
+		Reason:             "BackoffLimitExceeded",
+		Message:            "Job has reached the specified backoff limit",
+		LastTransitionTime: now,
+	}}
+	if err := c.Status().Update(context.Background(), job); err != nil {
+		t.Fatalf("marking %s job failed: %v", job.Name, err)
 	}
 }
 
