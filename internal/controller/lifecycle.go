@@ -453,7 +453,21 @@ func (r *SupersetReconciler) checkUpgradeGates(
 ) bool {
 	log := logf.FromContext(ctx)
 
-	if !imageChanged || lastImage == "" {
+	if lastImage == "" {
+		return false
+	}
+	if !imageChanged {
+		// No change is in flight. LastLifecycleImage only advances when the
+		// lifecycle settles, and settling clears the upgrade context, so a
+		// context still recorded here belongs to a change that was reverted
+		// before it ran. Drop it: otherwise status keeps reporting the
+		// abandoned change, and retrying that change later would match it and
+		// skip the policy's event.
+		if upgrade := superset.Status.Lifecycle.Upgrade; upgrade != nil {
+			log.Info("Image change reverted before it ran, clearing upgrade context",
+				"name", superset.Name, "from", upgrade.FromTag, "to", upgrade.ToTag)
+			superset.Status.Lifecycle.Upgrade = nil
+		}
 		return false
 	}
 
