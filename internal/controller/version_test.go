@@ -60,7 +60,11 @@ func TestParseSupersetVersion(t *testing.T) {
 		// version; strict parsing requires MAJOR.MINOR.PATCH.
 		{tag: "1234567", want: ""},
 		{tag: "20260601", want: ""},
+		// A partial tag may float to a newer patch, so it must not compare as
+		// the same release as a full one.
+		{tag: "6", want: ""},
 		{tag: "6.0", want: ""},
+		{tag: "6.0-py312", want: ""},
 		{tag: "", want: ""},
 	}
 
@@ -94,6 +98,7 @@ func TestSameRelease(t *testing.T) {
 		{name: "downgrade", imageA: "apache/superset:6.1.0", imageB: "apache/superset:6.0.0", want: false},
 		{name: "unknown suffix", imageA: "apache/superset:6.0.0", imageB: "apache/superset:6.0.0-websocket", want: false},
 		{name: "latest", imageA: "apache/superset:6.0.0", imageB: "apache/superset:latest", want: false},
+		{name: "partial tag", imageA: "apache/superset:6.0.0", imageB: "apache/superset:6.0", want: false},
 		{name: "same unparseable tag", imageA: "apache/superset:7a46732", imageB: "apache/superset:7a46732", want: false},
 		{name: "date stamps", imageA: "apache/superset:20260601", imageB: "apache/superset:20260701", want: false},
 		{name: "mirror repository", imageA: "apache/superset:6.0.0", imageB: "mirror.example.com/superset:6.0.0", want: false},
@@ -124,6 +129,7 @@ func TestCompareImages(t *testing.T) {
 		{"sha target", "apache/superset:6.0.0", "apache/superset:7a46732", "Unknown"},
 		{"sha to sha", "apache/superset:7a46732", "apache/superset:7a46732", "Unknown"},
 		{"latest", "apache/superset:latest", "apache/superset:6.0.0", "Unknown"},
+		{"partial tag", "apache/superset:6.0.0", "apache/superset:6.0", "Unknown"},
 		{"numeric sha", "apache/superset:6.0.0", "apache/superset:1234567", "Unknown"},
 		{"unknown suffix", "apache/superset:6.1.0", "apache/superset:6.0.0-websocket", "Unknown"},
 		{"mirror repo", "apache/superset:6.1.0", "mirror.example.com/superset:6.0.0", "Unknown"},
