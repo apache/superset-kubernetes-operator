@@ -23,6 +23,10 @@ This page tracks notable changes in Apache Superset Kubernetes Operator releases
 
 ## Unreleased
 
+### Added
+
+- `spec.lifecycle.versionPolicy` controls what happens when the lifecycle image moves to a lower Superset release. `Allow` (the default) keeps today's behavior. `Warn` records a `DowngradeDetected` Warning event and proceeds. `Block` waits in `AwaitingApproval` with condition reason `DowngradeAwaitingApproval` until the existing `superset.apache.org/approve-upgrade` annotation approves it, so a deployment that has to pin back is never stuck. Tags that can't be compared (such as `latest` or a commit SHA) are never blocked; `Warn` and `Block` record a `VersionComparisonSkipped` Warning event for them. `status.lifecycle.upgrade.direction` again reports whether a change is an `Upgrade`, `Downgrade`, `Same` release or `Unknown` ([#NNN](https://github.com/apache/superset-kubernetes-operator/pull/NNN), [@Anish422](https://github.com/Anish422)).
+
 ### Changed
 
 - The Helm chart now documents its `nameOverride` and `fullnameOverride` values, and `image.pullPolicy` defaults to unset so the Kubernetes default applies. Rendered pull behavior is unchanged for the default image tag ([#531](https://github.com/apache/superset-kubernetes-operator/pull/531), [@villebro](https://github.com/villebro)).

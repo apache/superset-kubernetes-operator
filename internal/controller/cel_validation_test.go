@@ -851,6 +851,26 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		})
 	})
 
+	Describe("Version policy", func() {
+		It("defaults versionPolicy to Allow", func() {
+			cr := validDevSuperset("version-policy-default")
+			// Create decodes the API server's response, with defaults applied,
+			// back into cr.
+			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
+			Expect(cr.Spec.Lifecycle.VersionPolicy).NotTo(BeNil())
+			Expect(*cr.Spec.Lifecycle.VersionPolicy).To(BeEquivalentTo("Allow"))
+		})
+
+		It("rejects an unknown versionPolicy", func() {
+			u := toUnstructuredSuperset(validDevSuperset("version-policy-unknown"))
+			Expect(unstructured.SetNestedField(u.Object, "Deny", "spec", "lifecycle", "versionPolicy")).To(Succeed())
+			err := k8sClient.Create(ctx, u)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("spec.lifecycle.versionPolicy"))
+			Expect(err.Error()).To(ContainSubstring("Unsupported value"))
+		})
+	})
+
 	// --- ServiceAccount (operator-created names must derive from the CR name) ---
 
 	Describe("ServiceAccount", func() {

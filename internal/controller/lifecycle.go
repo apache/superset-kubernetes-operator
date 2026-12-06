@@ -172,16 +172,9 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	upgradeInProgress := lastImage != "" && currentImage != lastImage
 	parentLifecyclePhase := lifecycleParentPhase(upgradeInProgress)
 
-	// Detect the direction of the image change (upgrade, downgrade, same
-	// release, or unknown for non-SemVer tags). Detection only for now; the
-	// version policy decides what to do with a downgrade.
-	if upgradeInProgress {
-		classifyImageChange(ctx, superset, lastImage, currentImage)
-	}
-
-	// Enforce supervised upgrade approval. A gated change waits for the approval
-	// annotation, whose update re-triggers reconcile; the caller's periodic
-	// requeue is only a fallback.
+	// Apply the version policy and supervised upgrade approval. A gated change
+	// waits for the approval annotation, whose update re-triggers reconcile;
+	// the caller's periodic requeue is only a fallback.
 	if r.checkUpgradeGates(ctx, superset, imageChanged, lastImage, currentImage) {
 		return lifecycleResult{}, nil
 	}
@@ -436,10 +429,22 @@ func (r *SupersetReconciler) runLifecyclePipeline(
 	return lifecycleComplete(), nil
 }
 
-// checkUpgradeGates records the in-flight image change and enforces supervised
-// approval. Version direction is not inspected — any image change proceeds and
-// re-runs migrate. Returns true if the change is gated (awaiting approval) and
-// the caller should stop reconciling until the approval annotation is set.
+// checkUpgradeGates records the in-flight image change, applies the version
+// policy, and enforces supervised approval. Returns true if the change is
+// gated (awaiting approval) and the caller should stop reconciling until the
+// approval annotation is set.
+//
+// Every change that passes the gates re-runs migrate (superset db upgrade),
+// including a downgrade. Superset supports `superset db downgrade`, but down
+// migrations are poorly tested and frequently break, so the operator never
+// runs them; pinning back to an older image re-runs the forward migration.
+// versionPolicy decides whether a downgrade proceeds silently (Allow), with a
+// Warning event (Warn), or waits for approval (Block). Block reuses the
+// supervised approval token and the AwaitingApproval phase instead of a
+// terminal phase, so a deployment that has to pin back after a failed upgrade
+// is never stranded: one annotation releases it, and with Supervised the same
+// annotation releases both gates. Tags whose release can't be compared are
+// never gated by the policy.
 func (r *SupersetReconciler) checkUpgradeGates(
 	ctx context.Context,
 	superset *supersetv1alpha1.Superset,
@@ -455,18 +460,14 @@ func (r *SupersetReconciler) checkUpgradeGates(
 	oldTag := tagFromImageRef(lastImage)
 	newTag := tagFromImageRef(currentImage)
 	approvalToken := upgradeApprovalToken(lastImage, currentImage)
-	log.V(2).Info("Detected lifecycle image change", "from", oldTag, "to", newTag)
+	direction := compareImages(lastImage, currentImage)
+	policy := getVersionPolicy(superset)
+	log.V(2).Info("Compared lifecycle images", "from", oldTag, "to", newTag, "direction", direction, "policy", policy)
 
-	// Any version change re-runs migrate (superset db upgrade); direction is
-	// not inspected. Superset supports `superset db downgrade`, but down
-	// migrations are poorly tested and frequently break, so the operator does
-	// not attempt to run them — pinning back to an older image just re-runs the
-	// forward migration. Blocking the change instead strands deployments that
-	// need to pin back after a failed upgrade. The operator runs the migration
-	// on every change; users take a database backup before upgrading if they
-	// may need to revert.
 	contextMatches := upgradeContextMatches(superset.Status.Lifecycle.Upgrade, oldTag, newTag, approvalToken)
 
+	// A new transition: record it and emit the policy's event once. Later
+	// reconciles of the same change find a matching context and stay quiet.
 	if !contextMatches {
 		superset.Status.Lifecycle.Upgrade = &supersetv1alpha1.UpgradeContext{
 			FromTag:       oldTag,
@@ -474,55 +475,66 @@ func (r *SupersetReconciler) checkUpgradeGates(
 			ApprovalToken: approvalToken,
 			StartedAt:     nowPtr(),
 		}
+		r.recordVersionPolicyEvent(superset, policy, direction, lastImage, currentImage)
+	}
+	// Set on every pass so a context recorded before Direction existed is
+	// filled in too.
+	superset.Status.Lifecycle.Upgrade.Direction = direction
+
+	blockDowngrade := policy == supersetv1alpha1.VersionPolicyBlock &&
+		direction == supersetv1alpha1.UpgradeDirectionDowngrade
+	if !blockDowngrade && getUpgradeMode(superset) != supersetv1alpha1.UpgradeModeSupervised {
+		return false
 	}
 
-	// Supervised mode: check for approval annotation.
-	if getUpgradeMode(superset) == supersetv1alpha1.UpgradeModeSupervised {
-		annotations := superset.GetAnnotations()
-		if !contextMatches || annotations == nil || annotations[annotationApproveUpgrade] != approvalToken {
-			if !hasLifecycleConditionReason(superset, "AwaitingApproval") {
-				log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
-			} else {
-				log.V(1).Info("Upgrade still awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
-			}
-			setCondition(&superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete,
-				metav1.ConditionFalse, "AwaitingApproval",
-				fmt.Sprintf("Upgrade from %s to %s detected. Approve with: kubectl annotate superset %s %s=%s",
-					superset.Status.Lifecycle.Upgrade.FromTag,
-					superset.Status.Lifecycle.Upgrade.ToTag,
-					superset.Name, annotationApproveUpgrade, approvalToken),
-				superset.Generation)
-			superset.Status.Phase = supersetv1alpha1.SupersetPhaseAwaitingApproval
-			superset.Status.Lifecycle.Phase = supersetv1alpha1.LifecyclePhaseAwaitingApproval
-			return true
-		}
+	// The approval must match the context recorded on an earlier reconcile, so
+	// a token can't approve a change the user hasn't seen in status yet.
+	if contextMatches && superset.GetAnnotations()[annotationApproveUpgrade] == approvalToken {
+		return false
 	}
 
-	return false
+	approve := fmt.Sprintf("kubectl annotate superset %s %s=%s", superset.Name, annotationApproveUpgrade, approvalToken)
+	reason := "AwaitingApproval"
+	message := fmt.Sprintf("Upgrade from %s to %s detected. Approve with: %s", oldTag, newTag, approve)
+	if blockDowngrade {
+		reason = "DowngradeAwaitingApproval"
+		message = fmt.Sprintf("Downgrade from %s to %s blocked by versionPolicy Block. "+
+			"The operator can't migrate the database down: restore a backup taken before the upgrade, then approve with: %s",
+			oldTag, newTag, approve)
+	}
+	if !hasLifecycleConditionReason(superset, reason) {
+		log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag, "reason", reason)
+	} else {
+		log.V(1).Info("Upgrade still awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag, "reason", reason)
+	}
+	setCondition(&superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete,
+		metav1.ConditionFalse, reason, message, superset.Generation)
+	superset.Status.Phase = supersetv1alpha1.SupersetPhaseAwaitingApproval
+	superset.Status.Lifecycle.Phase = supersetv1alpha1.LifecyclePhaseAwaitingApproval
+	return true
 }
 
-// classifyImageChange reports how moving the lifecycle image from lastImage
-// to currentImage changes the Superset release, and logs the result. It only
-// detects: the result is meant for the version policy and never blocks or
-// alters the lifecycle on its own.
-//
-// It logs at Info only the first time a given change is seen. Until
-// checkUpgradeGates records it, the change has no matching upgrade context.
-// Later reconciles of the same change log at V(1), so a long migrate doesn't
-// repeat the message on every requeue.
-func classifyImageChange(ctx context.Context, superset *supersetv1alpha1.Superset, lastImage, currentImage string) ImageChange {
-	change := compareImages(lastImage, currentImage)
-
-	log := logf.FromContext(ctx)
-	firstSeen := !upgradeContextMatches(superset.Status.Lifecycle.Upgrade,
-		tagFromImageRef(lastImage), tagFromImageRef(currentImage),
-		upgradeApprovalToken(lastImage, currentImage))
-	if firstSeen && change == ImageChangeDowngrade {
-		log.Info("Lifecycle image change is a downgrade", "from", lastImage, "to", currentImage)
-	} else {
-		log.V(1).Info("Classified lifecycle image change", "from", lastImage, "to", currentImage, "change", change)
+// recordVersionPolicyEvent emits the Warning event, if any, that the version
+// policy asks for on a newly detected image change. Warn flags a downgrade;
+// Warn and Block both flag a change whose releases can't be compared, since
+// the policy can't be applied to it. Block reports a downgrade through the
+// DowngradeAwaitingApproval condition instead.
+func (r *SupersetReconciler) recordVersionPolicyEvent(
+	superset *supersetv1alpha1.Superset,
+	policy supersetv1alpha1.VersionPolicy,
+	direction supersetv1alpha1.UpgradeDirection,
+	lastImage, currentImage string,
+) {
+	switch {
+	case policy == supersetv1alpha1.VersionPolicyWarn && direction == supersetv1alpha1.UpgradeDirectionDowngrade:
+		r.Recorder.Eventf(superset, nil, corev1.EventTypeWarning, "DowngradeDetected", "Lifecycle",
+			"Lifecycle image changed from %s to %s, an older Superset release. Migrate runs superset db upgrade and won't undo newer schema changes; restore a backup taken before the upgrade if the older release fails to start",
+			lastImage, currentImage)
+	case policy != supersetv1alpha1.VersionPolicyAllow && direction == supersetv1alpha1.UpgradeDirectionUnknown:
+		r.Recorder.Eventf(superset, nil, corev1.EventTypeWarning, "VersionComparisonSkipped", "Lifecycle",
+			"Can't compare Superset releases for lifecycle image change from %s to %s, so versionPolicy %s isn't applied",
+			lastImage, currentImage, policy)
 	}
-	return change
 }
 
 func upgradeContextMatches(
@@ -732,6 +744,14 @@ func getUpgradeMode(superset *supersetv1alpha1.Superset) supersetv1alpha1.Upgrad
 		return *superset.Spec.Lifecycle.UpgradeMode
 	}
 	return supersetv1alpha1.UpgradeModeAutomatic
+}
+
+// getVersionPolicy returns the effective version policy, defaulting to Allow.
+func getVersionPolicy(superset *supersetv1alpha1.Superset) supersetv1alpha1.VersionPolicy {
+	if superset.Spec.Lifecycle != nil && superset.Spec.Lifecycle.VersionPolicy != nil {
+		return *superset.Spec.Lifecycle.VersionPolicy
+	}
+	return supersetv1alpha1.VersionPolicyAllow
 }
 
 // taskRequiresDrain returns whether a task requires components to be drained.

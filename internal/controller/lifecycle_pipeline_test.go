@@ -28,6 +28,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/events"
@@ -289,36 +290,7 @@ func markJobSucceeded(t *testing.T, c client.Client, job *batchv1.Job) {
 		t.Fatalf("marking %s job succeeded: %v", job.Name, err)
 	}
 }
-func TestClassifyImageChange(t *testing.T) {
-	ctx := context.Background()
-	newSuperset := func() *supersetv1alpha1.Superset {
-		return &supersetv1alpha1.Superset{Status: supersetv1alpha1.SupersetStatus{
-			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
-		}}
-	}
 
-	tests := []struct {
-		name, lastImage, currentImage string
-		want                          ImageChange
-	}{
-		{"upgrade", "apache/superset:6.0.0", "apache/superset:6.1.0", ImageChangeUpgrade},
-		{"downgrade", "apache/superset:6.1.0", "apache/superset:6.0.0", ImageChangeDowngrade},
-		{"same release variant", "apache/superset:6.0.0", "apache/superset:6.0.0-py312", ImageChangeSame},
-		{"invalid tag", "apache/superset:6.0.0", "apache/superset:7a46732", ImageChangeUnknown},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, classifyImageChange(ctx, newSuperset(), tt.lastImage, tt.currentImage))
-		})
-	}
-
-	t.Run("detection does not modify status", func(t *testing.T) {
-		s := newSuperset()
-		before := s.Status.DeepCopy()
-		classifyImageChange(ctx, s, "apache/superset:6.1.0", "apache/superset:6.0.0")
-		assert.Equal(t, before, &s.Status)
-	})
-}
 func TestClearUpgradeApprovalAnnotation(t *testing.T) {
 	ctx := context.Background()
 	scheme := testScheme(t)
@@ -462,5 +434,84 @@ func TestCheckUpgradeGates(t *testing.T) {
 		require.NotNil(t, s.Status.Lifecycle.Upgrade)
 		assert.Equal(t, "2.0.0", s.Status.Lifecycle.Upgrade.FromTag)
 		assert.Equal(t, "3.0.0", s.Status.Lifecycle.Upgrade.ToTag)
+		assert.EqualValues(t, "Upgrade", s.Status.Lifecycle.Upgrade.Direction)
+	})
+}
+
+func TestCheckUpgradeGates_VersionPolicy(t *testing.T) {
+	ctx := context.Background()
+	const (
+		v610 = "apache/superset:6.1.0"
+		v600 = "apache/superset:6.0.0"
+		sha  = "apache/superset:7a46732"
+	)
+	newSuperset := func(policy supersetv1alpha1.VersionPolicy) *supersetv1alpha1.Superset {
+		return &supersetv1alpha1.Superset{
+			Name: "test",
+			Spec: supersetv1alpha1.SupersetSpec{
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{VersionPolicy: &policy},
+			},
+			Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{}},
+		}
+	}
+
+	tests := []struct {
+		name          string
+		policy        supersetv1alpha1.VersionPolicy
+		from, to      string
+		wantGated     bool
+		wantDirection string
+		wantEvent     string
+	}{
+		{"allow downgrade proceeds silently", supersetv1alpha1.VersionPolicyAllow, v610, v600, false, "Downgrade", ""},
+		{"allow unknown proceeds silently", supersetv1alpha1.VersionPolicyAllow, v610, sha, false, "Unknown", ""},
+		{"warn downgrade proceeds with event", supersetv1alpha1.VersionPolicyWarn, v610, v600, false, "Downgrade", "Warning DowngradeDetected"},
+		{"warn upgrade proceeds silently", supersetv1alpha1.VersionPolicyWarn, v600, v610, false, "Upgrade", ""},
+		{"warn unknown proceeds with event", supersetv1alpha1.VersionPolicyWarn, v610, sha, false, "Unknown", "Warning VersionComparisonSkipped"},
+		{"block downgrade is gated", supersetv1alpha1.VersionPolicyBlock, v610, v600, true, "Downgrade", ""},
+		{"block upgrade proceeds", supersetv1alpha1.VersionPolicyBlock, v600, v610, false, "Upgrade", ""},
+		{"block same release proceeds", supersetv1alpha1.VersionPolicyBlock, v600, "apache/superset:6.0.0-py312", false, "Same", ""},
+		{"block unknown proceeds with event", supersetv1alpha1.VersionPolicyBlock, v610, sha, false, "Unknown", "Warning VersionComparisonSkipped"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorder := events.NewFakeRecorder(10)
+			r := &SupersetReconciler{Recorder: recorder}
+			s := newSuperset(tt.policy)
+
+			gated := r.checkUpgradeGates(ctx, s, true, tt.from, tt.to)
+			assert.Equal(t, tt.wantGated, gated)
+			require.NotNil(t, s.Status.Lifecycle.Upgrade)
+			assert.EqualValues(t, tt.wantDirection, s.Status.Lifecycle.Upgrade.Direction)
+			if tt.wantEvent == "" {
+				assertNoEvents(t, recorder)
+			} else {
+				assertNextEventContains(t, recorder, tt.wantEvent)
+			}
+
+			// Events fire once per transition, not on every reconcile.
+			r.checkUpgradeGates(ctx, s, true, tt.from, tt.to)
+			assertNoEvents(t, recorder)
+		})
+	}
+
+	t.Run("block downgrade waits for the recorded token, then proceeds", func(t *testing.T) {
+		r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
+		s := newSuperset(supersetv1alpha1.VersionPolicyBlock)
+
+		require.True(t, r.checkUpgradeGates(ctx, s, true, v610, v600))
+		assert.EqualValues(t, "AwaitingApproval", s.Status.Phase)
+		assert.EqualValues(t, "AwaitingApproval", s.Status.Lifecycle.Phase)
+		assert.True(t, hasConditionReason(s.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete, "DowngradeAwaitingApproval"))
+		cond := meta.FindStatusCondition(s.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete)
+		require.NotNil(t, cond)
+		assert.Contains(t, cond.Message, "restore a backup taken before the upgrade")
+		assert.Contains(t, cond.Message, s.Status.Lifecycle.Upgrade.ApprovalToken)
+
+		// Still gated without the annotation.
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, v610, v600))
+
+		s.Annotations = map[string]string{annotationApproveUpgrade: s.Status.Lifecycle.Upgrade.ApprovalToken}
+		assert.False(t, r.checkUpgradeGates(ctx, s, true, v610, v600))
 	})
 }

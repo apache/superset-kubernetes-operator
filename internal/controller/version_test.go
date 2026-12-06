@@ -109,35 +109,28 @@ func TestSameRelease(t *testing.T) {
 func TestCompareImages(t *testing.T) {
 	tests := []struct {
 		name, oldImage, newImage string
-		want                     ImageChange
+		want                     string
 	}{
-		{"patch upgrade", "apache/superset:6.0.0", "apache/superset:6.0.1", ImageChangeUpgrade},
-		{"major upgrade", "apache/superset:5.0.0", "apache/superset:6.0.0", ImageChangeUpgrade},
-		{"rc to release", "apache/superset:6.0.0rc4", "apache/superset:6.0.0", ImageChangeUpgrade},
-		{"rc numeric order", "apache/superset:6.0.0rc9", "apache/superset:6.0.0rc10", ImageChangeUpgrade},
-		{"minor downgrade", "apache/superset:6.1.0", "apache/superset:6.0.0", ImageChangeDowngrade},
-		{"release to rc", "apache/superset:6.0.0", "apache/superset:6.0.0rc4", ImageChangeDowngrade},
-		{"variant same", "apache/superset:6.0.0", "apache/superset:6.0.0-py312", ImageChangeSame},
-		{"v prefix same", "apache/superset:v6.0.0", "apache/superset:6.0.0-dev", ImageChangeSame},
-		{"port registry", "localhost:5000/superset:6.1.0", "localhost:5000/superset:6.0.0", ImageChangeDowngrade},
-		{"first install", "", "apache/superset:6.0.0", ImageChangeUnknown},
-		{"sha target", "apache/superset:6.0.0", "apache/superset:7a46732", ImageChangeUnknown},
-		{"sha to sha", "apache/superset:7a46732", "apache/superset:7a46732", ImageChangeUnknown},
-		{"latest", "apache/superset:latest", "apache/superset:6.0.0", ImageChangeUnknown},
-		{"numeric sha", "apache/superset:6.0.0", "apache/superset:1234567", ImageChangeUnknown},
-		{"unknown suffix", "apache/superset:6.1.0", "apache/superset:6.0.0-websocket", ImageChangeUnknown},
-		{"mirror repo", "apache/superset:6.1.0", "mirror.example.com/superset:6.0.0", ImageChangeUnknown},
+		{"patch upgrade", "apache/superset:6.0.0", "apache/superset:6.0.1", "Upgrade"},
+		{"major upgrade", "apache/superset:5.0.0", "apache/superset:6.0.0", "Upgrade"},
+		{"rc to release", "apache/superset:6.0.0rc4", "apache/superset:6.0.0", "Upgrade"},
+		{"rc numeric order", "apache/superset:6.0.0rc9", "apache/superset:6.0.0rc10", "Upgrade"},
+		{"minor downgrade", "apache/superset:6.1.0", "apache/superset:6.0.0", "Downgrade"},
+		{"release to rc", "apache/superset:6.0.0", "apache/superset:6.0.0rc4", "Downgrade"},
+		{"variant same", "apache/superset:6.0.0", "apache/superset:6.0.0-py312", "Same"},
+		{"v prefix same", "apache/superset:v6.0.0", "apache/superset:6.0.0-dev", "Same"},
+		{"port registry", "localhost:5000/superset:6.1.0", "localhost:5000/superset:6.0.0", "Downgrade"},
+		{"first install", "", "apache/superset:6.0.0", "Unknown"},
+		{"sha target", "apache/superset:6.0.0", "apache/superset:7a46732", "Unknown"},
+		{"sha to sha", "apache/superset:7a46732", "apache/superset:7a46732", "Unknown"},
+		{"latest", "apache/superset:latest", "apache/superset:6.0.0", "Unknown"},
+		{"numeric sha", "apache/superset:6.0.0", "apache/superset:1234567", "Unknown"},
+		{"unknown suffix", "apache/superset:6.1.0", "apache/superset:6.0.0-websocket", "Unknown"},
+		{"mirror repo", "apache/superset:6.1.0", "mirror.example.com/superset:6.0.0", "Unknown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, compareImages(tt.oldImage, tt.newImage))
+			assert.EqualValues(t, tt.want, compareImages(tt.oldImage, tt.newImage))
 		})
 	}
-}
-
-func TestDetectDowngrade(t *testing.T) {
-	assert.True(t, detectDowngrade("apache/superset:6.1.0", "apache/superset:6.0.0"))
-	assert.False(t, detectDowngrade("apache/superset:6.0.0", "apache/superset:6.1.0"))
-	assert.False(t, detectDowngrade("apache/superset:6.1.0", "apache/superset:7a46732"))
-	assert.False(t, detectDowngrade("", "apache/superset:6.0.0"))
 }

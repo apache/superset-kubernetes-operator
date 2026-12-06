@@ -146,7 +146,7 @@ kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
 
 ### Changing the image tag
 
-Changing the resolved lifecycle image to a different Superset release re-runs the migrate task (`superset db upgrade`), whether the new release is higher or lower.
+Changing the resolved lifecycle image to a different Superset release re-runs the migrate task (`superset db upgrade`), whether the new release is higher or lower. To warn about or hold a move to a lower release, set [`versionPolicy`](#version-policy).
 
 A different image of the **same release** keeps the completed migrate: migrate and its drain are skipped, and init still re-runs against the new image. Two images are the same release when they come from the same repository and their tags name the same version after the operator ignores:
 
@@ -158,6 +158,28 @@ For example, `apache/superset:6.0.0` → `apache/superset:6.0.0-py312` skips mig
 The migrate trigger keys off the resolved `repository:tag` string, not the underlying image digest. Mutable tags therefore do **not** re-run migrate: repointing a tag such as `latest` (or any tag) at a new digest leaves the string unchanged, so no migration runs. To force a migration, change the tag to a distinct value or bump `migrate.trigger`.
 
 Migrate only ever runs `superset db upgrade`; the operator never runs `superset db downgrade` (Superset's down migrations are poorly tested and often break). So pinning back to an older image re-runs the forward migration rather than reversing the schema — you are responsible for ensuring the database is compatible with the target image, for example by restoring a backup taken before the upgrade. Take a backup before every upgrade so you can revert if needed.
+
+## Version Policy
+
+The `versionPolicy` field controls what happens when the lifecycle image moves to a lower Superset release (a downgrade):
+
+- **Allow** (default) — the downgrade proceeds like any other image change
+- **Warn** — the downgrade proceeds, and the operator records a `DowngradeDetected` Warning event
+- **Block** — the operator waits in `AwaitingApproval` until you approve the downgrade
+
+```yaml
+spec:
+  lifecycle:
+    versionPolicy: Block
+```
+
+The operator compares the old and new images the same way it decides whether they are the [same release](#changing-the-image-tag), and records the result in `status.lifecycle.upgrade.direction` as `Upgrade`, `Downgrade`, `Same` or `Unknown`. A release candidate is lower than its release, so `6.0.0` → `6.0.0rc4` is a downgrade.
+
+A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending and nothing needs approval.
+
+When the operator can't compare the two images — a tag that isn't a Superset release (`latest`, `master`, a commit SHA, a date stamp) or images from different repositories — the change is never blocked. Under `Warn` or `Block`, the operator records a `VersionComparisonSkipped` Warning event and proceeds.
+
+Each event is recorded once per image change, not on every reconcile.
 
 ## Drain Behavior
 
@@ -256,7 +278,9 @@ The following diagram shows the lifecycle pipeline. Tasks execute sequentially; 
 flowchart TD
     A[Reconcile] --> B{Lifecycle disabled?}
     B -->|Yes| Z[Components reconcile normally]
-    B -->|No| C{upgradeMode}
+    B -->|No| V{Downgrade with versionPolicy Block?}
+    V -->|Yes| D
+    V -->|No| C{upgradeMode}
     C -->|Automatic| E
     C -->|Supervised| D[Await approval]
     D --> E{Any task requires drain?}
@@ -639,7 +663,7 @@ Task Job names are deterministic: `{parentName}-{taskType}` (e.g. `my-superset-m
 | `Initializing` | First deployment — lifecycle tasks running for the first time |
 | `Upgrading` | Image tag change detected — lifecycle tasks running against the new image |
 | `Blocked` | Configuration error (e.g. an invalid `seed.cronSchedule`) — lifecycle tasks will not run until corrected |
-| `AwaitingApproval` | Supervised upgrade mode — waiting for the target-bound approval annotation before proceeding |
+| `AwaitingApproval` | Supervised upgrade mode, or a downgrade under `versionPolicy: Block` — waiting for the target-bound approval annotation before proceeding |
 
 Drain progress appears in the `Lifecycle` column and `status.lifecycle.phase=Draining`, while the top-level phase remains `Initializing` or `Upgrading`.
 
