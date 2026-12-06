@@ -593,4 +593,32 @@ func TestCheckUpgradeGates_VersionPolicy(t *testing.T) {
 		s.Annotations = map[string]string{annotationApproveUpgrade: s.Status.Lifecycle.Upgrade.ApprovalToken}
 		assert.False(t, r.checkUpgradeGates(ctx, s, true, v610, v600))
 	})
+
+	// Setting the image back before a change runs leaves LastLifecycleImage
+	// equal to the current image, so imageChanged is false.
+	t.Run("reverting a blocked downgrade clears its upgrade context", func(t *testing.T) {
+		r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
+		s := newSuperset(supersetv1alpha1.VersionPolicyBlock)
+
+		require.True(t, r.checkUpgradeGates(ctx, s, true, v610, v600))
+		require.NotNil(t, s.Status.Lifecycle.Upgrade)
+
+		assert.False(t, r.checkUpgradeGates(ctx, s, false, v610, v610))
+		assert.Nil(t, s.Status.Lifecycle.Upgrade)
+	})
+
+	t.Run("retrying a reverted downgrade warns again", func(t *testing.T) {
+		recorder := events.NewFakeRecorder(10)
+		r := &SupersetReconciler{Recorder: recorder}
+		s := newSuperset(supersetv1alpha1.VersionPolicyWarn)
+
+		r.checkUpgradeGates(ctx, s, true, v610, v600)
+		assertNextEventContains(t, recorder, "Warning DowngradeDetected")
+
+		r.checkUpgradeGates(ctx, s, false, v610, v610)
+		assertNoEvents(t, recorder)
+
+		r.checkUpgradeGates(ctx, s, true, v610, v600)
+		assertNextEventContains(t, recorder, "Warning DowngradeDetected")
+	})
 }

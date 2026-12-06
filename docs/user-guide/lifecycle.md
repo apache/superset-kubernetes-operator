@@ -138,7 +138,7 @@ kubectl annotate superset my-superset \
   superset.apache.org/approve-upgrade="${TOKEN}" --overwrite
 ```
 
-The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. You can monitor the upgrade status with:
+The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`. You can monitor the upgrade status with:
 
 ```bash
 kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
@@ -175,7 +175,7 @@ spec:
 
 The operator compares the old and new images the same way it decides whether they are the [same release](#changing-the-image-tag), and records the result in `status.lifecycle.upgrade.direction` as `Upgrade`, `Downgrade`, `Same` or `Unknown`. A release candidate is lower than its release, so `6.0.0` → `6.0.0rc4` is a downgrade.
 
-A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending and nothing needs approval.
+A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending, nothing needs approval, and the operator clears `status.lifecycle.upgrade`.
 
 When the operator can't compare the two images — a tag that isn't a Superset release (`latest`, `master`, a commit SHA, a date stamp) or images from different repositories — the change is never blocked. Under `Warn` or `Block`, the operator records a `VersionComparisonSkipped` Warning event and proceeds.
 
