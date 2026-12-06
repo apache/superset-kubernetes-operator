@@ -135,7 +135,6 @@ func detectDowngrade(previousImage, targetImage string) bool {
 	return compareImages(previousImage, targetImage) == ImageChangeDowngrade
 }
 
-
 // ImageRef returns the canonical "repository:tag" string for an image.
 func ImageRef(repository, tag string) string {
 	return repository + ":" + tag
