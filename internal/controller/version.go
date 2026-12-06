@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	"github.com/Masterminds/semver/v3"
+
+	supersetv1alpha1 "github.com/apache/superset-kubernetes-operator/api/v1alpha1"
 )
 
 // buildVariantSuffix matches one trailing build-variant suffix that the
@@ -82,57 +84,32 @@ func sameRelease(imageA, imageB string) bool {
 	return okA && okB && versionA.Equal(versionB)
 }
 
-// ImageChange classifies how a lifecycle image change moves the Superset
-// release. It is the outcome of compareImages.
-type ImageChange string
-
-const (
-	// ImageChangeSame: both images are the same Superset release, e.g.
-	// 6.0.0 → 6.0.0-py312.
-	ImageChangeSame ImageChange = "Same"
-	// ImageChangeUpgrade: the new image is a later release than the old one.
-	ImageChangeUpgrade ImageChange = "Upgrade"
-	// ImageChangeDowngrade: the new image is an earlier release than the old one.
-	ImageChangeDowngrade ImageChange = "Downgrade"
-	// ImageChangeUnknown: the direction can't be determined, because a tag
-	// isn't a Superset release (SHA, latest, date stamp, unknown suffix), the
-	// repositories differ, or there is no previous image.
-	ImageChangeUnknown ImageChange = "Unknown"
-)
-
 // compareImages reports how moving the lifecycle image from oldImage to
 // newImage changes the Superset release. It only returns a definite answer
 // when both images come from the same repository and both tags parse as
 // Superset releases (see parseSupersetVersion); every other case is
-// ImageChangeUnknown, so callers can't mistake a non-SemVer tag for a
+// UpgradeDirectionUnknown, so callers can't mistake a non-SemVer tag for a
 // downgrade.
-func compareImages(oldImage, newImage string) ImageChange {
+func compareImages(oldImage, newImage string) supersetv1alpha1.UpgradeDirection {
 	if oldImage == "" || newImage == "" {
-		return ImageChangeUnknown
+		return supersetv1alpha1.UpgradeDirectionUnknown
 	}
 	if repoFromImageRef(oldImage) != repoFromImageRef(newImage) {
-		return ImageChangeUnknown
+		return supersetv1alpha1.UpgradeDirectionUnknown
 	}
 	oldVersion, okOld := parseSupersetVersion(tagFromImageRef(oldImage))
 	newVersion, okNew := parseSupersetVersion(tagFromImageRef(newImage))
 	if !okOld || !okNew {
-		return ImageChangeUnknown
+		return supersetv1alpha1.UpgradeDirectionUnknown
 	}
 	switch newVersion.Compare(oldVersion) {
 	case 1:
-		return ImageChangeUpgrade
+		return supersetv1alpha1.UpgradeDirectionUpgrade
 	case -1:
-		return ImageChangeDowngrade
+		return supersetv1alpha1.UpgradeDirectionDowngrade
 	default:
-		return ImageChangeSame
+		return supersetv1alpha1.UpgradeDirectionSame
 	}
-}
-
-// detectDowngrade reports whether moving from previousImage to targetImage
-// is a confirmed downgrade. Unknown comparisons are never downgrades, so a
-// version policy built on this can't block or warn on tags it can't order.
-func detectDowngrade(previousImage, targetImage string) bool {
-	return compareImages(previousImage, targetImage) == ImageChangeDowngrade
 }
 
 // ImageRef returns the canonical "repository:tag" string for an image.
