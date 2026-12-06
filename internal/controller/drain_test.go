@@ -413,14 +413,19 @@ func TestDrainIfNeededSkipsForSameReleaseImageChange(t *testing.T) {
 }
 
 // TestLifecycleChecksumsSurviveOperatorUpgrade pins the task checksums the
-// operator computed before same-release detection existed (main at c2192fd).
-// If they drift, every existing Superset re-runs migrate, with a drain, when
-// the operator is upgraded.
+// operator computed before same-release detection existed. If they drift,
+// every existing Superset re-runs migrate, with a drain, when the operator is
+// upgraded.
 func TestLifecycleChecksumsSurviveOperatorUpgrade(t *testing.T) {
-	// These checksums were produced by the operator at commit c2192fd (0.4.0
-	// plus later fixes on main) for the Superset below, by running
-	// walkLifecycleCascade on that commit. They stand in for what is already
-	// stored in status.lifecycle.lastCompletedChecksums on deployed clusters.
+	// These checksums were produced by running walkLifecycleCascade for the
+	// Superset below on main without same-release detection. They stand in
+	// for what is already stored in status.lifecycle.lastCompletedChecksums
+	// on deployed clusters.
+	//
+	// The migrate checksum comes from main at c2192fd (0.4.0 plus later
+	// fixes). The init checksum comes from main at 352b51a: #487 deliberately
+	// changed it by adding LOG_LEVEL to the rendered config, and its changelog
+	// says init re-runs once on upgrade.
 	//
 	// Do not update them to make this test pass. A failure here means the
 	// change alters the migrate or init checksum of a resource whose spec
@@ -430,7 +435,7 @@ func TestLifecycleChecksumsSurviveOperatorUpgrade(t *testing.T) {
 	// checksum change, called out in the changelog, and say so in the PR.
 	const (
 		migrateChecksum = "sha256:2345b63b54878637233197fabad5bc90ffb41e52788698fb48a078cd8ff15dfc"
-		initChecksum    = "sha256:04de51bcbbf7856d04ff18dbb0cc67447a24e5546ee25b9cbced12c594e8b8b3"
+		initChecksum    = "sha256:de3629f2378efdf71d4b7f9a3c5a08e3031a2bdf3ca142f0d8c84c760cc3d6cc"
 	)
 	r := &SupersetReconciler{}
 	superset := &supersetv1alpha1.Superset{
