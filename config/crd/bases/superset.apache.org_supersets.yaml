@@ -23639,6 +23639,13 @@ spec:
                     - Automatic
                     - Supervised
                     type: string
+                  versionPolicy:
+                    default: Allow
+                    enum:
+                    - Allow
+                    - Warn
+                    - Block
+                    type: string
                 type: object
                 x-kubernetes-validations:
                 - message: init.command is mutually exclusive with init.adminUser
@@ -41125,6 +41132,13 @@ spec:
                   upgrade:
                     properties:
                       approvalToken:
+                        type: string
+                      direction:
+                        enum:
+                        - Upgrade
+                        - Downgrade
+                        - Same
+                        - Unknown
                         type: string
                       fromTag:
                         type: string
