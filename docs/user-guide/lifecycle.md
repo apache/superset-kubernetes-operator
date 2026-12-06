@@ -179,6 +179,8 @@ A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComp
 
 When the operator can't compare the two images — a tag that isn't a Superset release (`latest`, `master`, a commit SHA, a date stamp) or images from different repositories — the change is never blocked. Under `Warn` or `Block`, the operator records a `VersionComparisonSkipped` Warning event and proceeds.
 
+`versionPolicy` guards against accidental downgrades; it doesn't enforce them. Changing the repository and the tag in one edit (for example, moving to a mirror at an older release) can't be compared, so `Block` lets it through. Anyone who can edit the `Superset` resource can also approve a blocked change (see [Security](../reference/security.md)), so control who can change the image with RBAC or an admission policy.
+
 Each event is recorded once per image change, not on every reconcile.
 
 ## Drain Behavior
