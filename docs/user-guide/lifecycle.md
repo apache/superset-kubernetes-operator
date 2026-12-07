@@ -129,7 +129,7 @@ spec:
     upgradeMode: Supervised
 ```
 
-When an image change is detected in supervised mode, the operator sets `status.phase: AwaitingApproval` and records the upgrade context in `status.lifecycle.upgrade`. Approve the upgrade by annotating the CR with the recorded approval token:
+When an image change is detected in supervised mode, the operator sets `status.phase: AwaitingApproval`, records the upgrade context in `status.lifecycle.upgrade`, and emits one `AwaitingApproval` Event on the Superset with the approve command, so `kubectl describe superset` and Event-based alerting show the pending upgrade. Approve the upgrade by annotating the CR with the recorded approval token:
 
 ```bash
 TOKEN=$(kubectl get superset my-superset \
@@ -188,7 +188,7 @@ spec:
 
 When enabled, the operator spins up a lightweight maintenance page **before** draining components and redirects all traffic from the web-server Service to it. The maintenance page is only started when a drain will actually run and the web-server component already has an existing workload. Initial installs skip the maintenance page because there is no existing web traffic to preserve. The Service name and ClusterIP are preserved, so Ingress, HTTPRoute, and direct Service consumers continue working without interruption. After lifecycle tasks complete, traffic is returned to the web-server pods automatically.
 
-Parent Superset events report operator-level lifecycle milestones such as maintenance routing, drain start/completion, task starts, retries, and failures. Kubernetes-native Deployment, ReplicaSet, Job, and Pod events remain the source for lower-level workload creation and scaling details.
+Parent Superset events report operator-level lifecycle milestones such as maintenance routing, drain start/completion, task starts, completions, retries, and failures, and a supervised upgrade that is waiting for approval. Kubernetes-native Deployment, ReplicaSet, Job, and Pod events remain the source for lower-level workload creation and scaling details.
 
 All paths return a 302 redirect to `/`, which serves the maintenance HTML page with a 30-second auto-refresh.
 

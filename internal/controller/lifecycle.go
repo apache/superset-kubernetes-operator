@@ -473,18 +473,18 @@ func (r *SupersetReconciler) checkUpgradeGates(
 	if getUpgradeMode(superset) == supersetv1alpha1.UpgradeModeSupervised {
 		annotations := superset.GetAnnotations()
 		if !contextMatches || annotations == nil || annotations[annotationApproveUpgrade] != approvalToken {
+			message := fmt.Sprintf("Upgrade from %s to %s detected. Approve with: kubectl annotate superset %s %s=%s",
+				superset.Status.Lifecycle.Upgrade.FromTag,
+				superset.Status.Lifecycle.Upgrade.ToTag,
+				superset.Name, annotationApproveUpgrade, approvalToken)
 			if !hasLifecycleConditionReason(superset, "AwaitingApproval") {
 				log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
+				r.Recorder.Eventf(superset, nil, corev1.EventTypeNormal, "AwaitingApproval", "Lifecycle", "%s", message)
 			} else {
 				log.V(1).Info("Upgrade still awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
 			}
 			setCondition(&superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete,
-				metav1.ConditionFalse, "AwaitingApproval",
-				fmt.Sprintf("Upgrade from %s to %s detected. Approve with: kubectl annotate superset %s %s=%s",
-					superset.Status.Lifecycle.Upgrade.FromTag,
-					superset.Status.Lifecycle.Upgrade.ToTag,
-					superset.Name, annotationApproveUpgrade, approvalToken),
-				superset.Generation)
+				metav1.ConditionFalse, "AwaitingApproval", message, superset.Generation)
 			superset.Status.Phase = supersetv1alpha1.SupersetPhaseAwaitingApproval
 			superset.Status.Lifecycle.Phase = supersetv1alpha1.LifecyclePhaseAwaitingApproval
 			return true

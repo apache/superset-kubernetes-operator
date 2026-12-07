@@ -114,7 +114,7 @@ func TestCheckUpgradeGates_SupervisedApprovalRequiresRecordedToken(t *testing.T)
 			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	gated := r.checkUpgradeGates(context.Background(), superset, true, lastImage, currentImage)
 	if !gated {
@@ -157,7 +157,7 @@ func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedTarget(t *testing.T
 			},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	gated := r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget)
 	if !gated {
