@@ -1,6 +1,6 @@
 module github.com/apache/superset-kubernetes-operator
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/adhocore/gronx v1.20.14
