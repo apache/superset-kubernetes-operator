@@ -76,6 +76,7 @@ func parseSupersetVersion(tag string) (*semver.Version, bool) {
 // apache/superset:6.0.0 and apache/superset:6.0.0-py312. Images whose release
 // can't be determined are never the same release.
 func sameRelease(imageA, imageB string) bool {
+	imageA, imageB = withoutDigest(imageA), withoutDigest(imageB)
 	if repoFromImageRef(imageA) != repoFromImageRef(imageB) {
 		return false
 	}
@@ -94,6 +95,7 @@ func compareImages(oldImage, newImage string) supersetv1alpha1.UpgradeDirection 
 	if oldImage == "" || newImage == "" {
 		return supersetv1alpha1.UpgradeDirectionUnknown
 	}
+	oldImage, newImage = withoutDigest(oldImage), withoutDigest(newImage)
 	if repoFromImageRef(oldImage) != repoFromImageRef(newImage) {
 		return supersetv1alpha1.UpgradeDirectionUnknown
 	}
@@ -110,6 +112,16 @@ func compareImages(oldImage, newImage string) supersetv1alpha1.UpgradeDirection 
 	default:
 		return supersetv1alpha1.UpgradeDirectionSame
 	}
+}
+
+// withoutDigest drops a digest pinned after the tag, so
+// apache/superset:6.1.0@sha256:... compares as apache/superset:6.1.0.
+// Without this, the tag would be read from the digest's own colon.
+func withoutDigest(ref string) string {
+	if image, _, ok := strings.Cut(ref, "@"); ok {
+		return image
+	}
+	return ref
 }
 
 // ImageRef returns the canonical "repository:tag" string for an image.

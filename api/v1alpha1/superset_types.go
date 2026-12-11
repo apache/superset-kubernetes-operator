@@ -1104,6 +1104,11 @@ type UpgradeContext struct {
 	// ToTag is the image tag being reconciled.
 	// +optional
 	ToTag string `json:"toTag,omitempty"`
+	// FromImage is the full image reference the change is compared from. The
+	// operator keeps comparing against it until the change settles, so the
+	// change's approval token stays the same while its tasks run.
+	// +optional
+	FromImage string `json:"fromImage,omitempty"`
 	// Direction is how the change moves the Superset release, as compared
 	// from the two image tags.
 	// +optional

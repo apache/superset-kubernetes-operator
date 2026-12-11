@@ -138,7 +138,7 @@ kubectl annotate superset my-superset \
   superset.apache.org/approve-upgrade="${TOKEN}" --overwrite
 ```
 
-The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`. You can monitor the upgrade status with:
+The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`, unless migrate already completed on the newer release (for example, init failed after it). The database is then on that release, so setting the image back is a new change, compared against the image migrate ran on, and it needs its own approval. You can monitor the upgrade status with:
 
 ```bash
 kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
@@ -153,7 +153,7 @@ A different image of the **same release** keeps the completed migrate: migrate a
 - a leading `v` (`v6.0.0`)
 - the build-variant suffixes `-dev`, `-lean`, `-arm` and `-py3NN` (such as `-py312`), alone or combined (`6.0.0-dev-arm`)
 
-For example, `apache/superset:6.0.0` → `apache/superset:6.0.0-py312` skips migrate. A release candidate is its own release, so `6.0.0rc4` → `6.0.0` re-runs migrate. Any other tag, such as `latest`, `master`, a commit SHA, a date stamp or another suffix (`-websocket`), re-runs migrate on every change, as does moving the same tag to a different repository or mirror. When `lifecycle.seed` is configured, any image change still re-seeds, which re-runs migrate after it, and a configured `lifecycle.rotate` also re-runs on any image change.
+For example, `apache/superset:6.0.0` → `apache/superset:6.0.0-py312` skips migrate. A digest pinned after the tag (`6.0.0@sha256:…`) is ignored for this comparison. A release candidate is its own release, so `6.0.0rc4` → `6.0.0` re-runs migrate. Any other tag, such as `latest`, `master`, a commit SHA, a date stamp or another suffix (`-websocket`), re-runs migrate on every change, as does moving the same tag to a different repository or mirror. When `lifecycle.seed` is configured, any image change still re-seeds, which re-runs migrate after it, and a configured `lifecycle.rotate` also re-runs on any image change.
 
 The migrate trigger keys off the resolved `repository:tag` string, not the underlying image digest. Mutable tags therefore do **not** re-run migrate: repointing a tag such as `latest` (or any tag) at a new digest leaves the string unchanged, so no migration runs. To force a migration, change the tag to a distinct value or bump `migrate.trigger`.
 
@@ -176,6 +176,8 @@ spec:
 The operator compares the old and new images the same way it decides whether they are the [same release](#changing-the-image-tag), and records the result in `status.lifecycle.upgrade.direction` as `Upgrade`, `Downgrade`, `Same` or `Unknown`. A release candidate is lower than its release, so `6.0.0` → `6.0.0rc4` is a downgrade.
 
 A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending, nothing needs approval, and the operator clears `status.lifecycle.upgrade`.
+
+Once migrate has completed on the newer release, setting the image back no longer cancels anything. This happens when an upgrade migrates the database and then fails, for example in init: the database is already on the newer release, so the operator compares against the image migrate ran on, and moving back is a downgrade that `Block` gates and `Warn` reports like any other. This is the usual rollback after a failed upgrade: restore the backup, set the image back, then approve. The change keeps the same approval token while its tasks run, so it's approved once.
 
 When the operator can't compare the two images — a tag that isn't a Superset release (`latest`, `master`, a commit SHA, a date stamp) or images from different repositories — the change is never blocked. Under `Warn` or `Block`, the operator records a `VersionComparisonSkipped` Warning event and proceeds.
 

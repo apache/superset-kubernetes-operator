@@ -102,6 +102,9 @@ func TestSameRelease(t *testing.T) {
 		{name: "same unparseable tag", imageA: "apache/superset:7a46732", imageB: "apache/superset:7a46732", want: false},
 		{name: "date stamps", imageA: "apache/superset:20260601", imageB: "apache/superset:20260701", want: false},
 		{name: "mirror repository", imageA: "apache/superset:6.0.0", imageB: "mirror.example.com/superset:6.0.0", want: false},
+		{name: "digest-pinned rebuild", imageA: "apache/superset:6.0.0@sha256:aaa", imageB: "apache/superset:6.0.0-py312@sha256:bbb", want: true},
+		{name: "digest on one side", imageA: "apache/superset:6.0.0", imageB: "apache/superset:6.0.0@sha256:bbb", want: true},
+		{name: "digest-pinned releases", imageA: "apache/superset:6.0.0@sha256:aaa", imageB: "apache/superset:6.1.0@sha256:aaa", want: false},
 	}
 
 	for _, tt := range tests {
@@ -133,6 +136,9 @@ func TestCompareImages(t *testing.T) {
 		{"numeric sha", "apache/superset:6.0.0", "apache/superset:1234567", "Unknown"},
 		{"unknown suffix", "apache/superset:6.1.0", "apache/superset:6.0.0-websocket", "Unknown"},
 		{"mirror repo", "apache/superset:6.1.0", "mirror.example.com/superset:6.0.0", "Unknown"},
+		{"digest-pinned downgrade", "apache/superset:6.1.0@sha256:aaa", "apache/superset:6.0.0@sha256:bbb", "Downgrade"},
+		{"digest-pinned same", "apache/superset:6.0.0@sha256:aaa", "apache/superset:6.0.0-dev@sha256:bbb", "Same"},
+		{"digest without tag", "apache/superset:6.0.0", "apache/superset@sha256:bbb", "Unknown"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

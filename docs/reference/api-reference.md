@@ -1417,6 +1417,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `fromTag` _string_ | FromTag is the image tag previously reconciled. |  | Optional: \{\} <br /> |
 | `toTag` _string_ | ToTag is the image tag being reconciled. |  | Optional: \{\} <br /> |
+| `fromImage` _string_ | FromImage is the full image reference the change is compared from. The operator keeps comparing against it until the change settles, so the change's approval token stays the same while its tasks run. |  | Optional: \{\} <br /> |
 | `direction` _[UpgradeDirection](#upgradedirection)_ | Direction is how the change moves the Superset release, as compared from the two image tags. |  | Enum: [Upgrade Downgrade Same Unknown] <br />Optional: \{\} <br /> |
 | `approvalToken` _string_ | ApprovalToken is the annotation value required to approve this exact upgrade transition. |  | Optional: \{\} <br /> |
 | `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | When the operator first observed this upgrade. |  | Optional: \{\} <br /> |

@@ -21,6 +21,7 @@ package controller
 import (
 	"context"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -312,9 +313,7 @@ func TestLifecyclePipeline_BlockedDowngradeAfterMigrateCompletesButInitFails(t *
 			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
 			Lifecycle: &supersetv1alpha1.LifecycleSpec{
 				VersionPolicy: &policy,
-				Init: &supersetv1alpha1.InitTaskSpec{
-					BaseTaskSpec: supersetv1alpha1.BaseTaskSpec{MaxRetries: &maxRetries},
-				},
+				Init:          &supersetv1alpha1.InitTaskSpec{MaxRetries: &maxRetries},
 			},
 		},
 	}
@@ -404,6 +403,169 @@ func TestLifecyclePipeline_BlockedDowngradeAfterMigrateCompletesButInitFails(t *
 	res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
 	require.NoError(t, err)
 	assert.True(t, res.Complete, "the settled downgrade must not be gated again")
+}
+
+// TestLifecyclePipeline_ChangeAfterFailedInitNeedsOneApproval covers a new
+// image change made after an upgrade migrated the database but failed in
+// init. The change is compared against the completed migrate's image, and
+// running it resets migrate, so the comparison must stay on the image the
+// change was first compared from. Otherwise it falls back to
+// LastLifecycleImage, the approval token changes, and the approved change is
+// gated a second time mid-run with components already drained.
+func TestLifecyclePipeline_ChangeAfterFailedInitNeedsOneApproval(t *testing.T) {
+	tests := []struct {
+		name                    string
+		mode                    supersetv1alpha1.UpgradeMode
+		policy                  supersetv1alpha1.VersionPolicy
+		settled, failed, target string
+		wantReason, wantFromTag string
+		wantDowngradeDetected   int
+	}{
+		{
+			name: "supervised upgrade", mode: "Supervised", policy: "Allow",
+			settled: "6.0.0", failed: "6.1.0", target: "6.1.1",
+			wantReason: "AwaitingApproval", wantFromTag: "6.1.0",
+		},
+		{
+			name: "blocked downgrade", mode: "Automatic", policy: "Block",
+			settled: "6.2.0", failed: "6.3.0", target: "6.1.0",
+			wantReason: "DowngradeAwaitingApproval", wantFromTag: "6.3.0",
+		},
+		{
+			name: "warned downgrade", mode: "Automatic", policy: "Warn",
+			settled: "6.2.0", failed: "6.3.0", target: "6.1.0",
+			wantFromTag: "6.3.0", wantDowngradeDetected: 1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := testScheme(t)
+			ctx := context.Background()
+			maxRetries := int32(1)
+			superset := &supersetv1alpha1.Superset{
+				Name: "test", Namespace: "default", UID: "uid-1",
+				Spec: supersetv1alpha1.SupersetSpec{
+					Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: tt.settled},
+					Lifecycle: &supersetv1alpha1.LifecycleSpec{
+						UpgradeMode:   &tt.mode,
+						VersionPolicy: &tt.policy,
+						Init:          &supersetv1alpha1.InitTaskSpec{MaxRetries: &maxRetries},
+					},
+				},
+			}
+			c := fake.NewClientBuilder().
+				WithScheme(scheme).
+				WithObjects(superset).
+				WithStatusSubresource(&supersetv1alpha1.Superset{}).
+				Build()
+			recorder := events.NewFakeRecorder(100)
+			r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: recorder}
+
+			driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate, taskTypeInit)
+			runUntilInitFails(t, r, c, superset, tt.failed)
+			drainEvents(recorder)
+
+			superset.Spec.Image.Tag = tt.target
+			res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+			require.NoError(t, err)
+			require.NotNil(t, superset.Status.Lifecycle.Upgrade)
+			assert.Equal(t, tt.wantFromTag, superset.Status.Lifecycle.Upgrade.FromTag)
+			token := superset.Status.Lifecycle.Upgrade.ApprovalToken
+			if tt.wantReason != "" {
+				require.False(t, res.Complete, "expected the change to wait for approval")
+				require.True(t, hasConditionReason(superset.Status.Conditions,
+					supersetv1alpha1.ConditionTypeLifecycleComplete, tt.wantReason))
+				superset.Annotations = map[string]string{annotationApproveUpgrade: token}
+			}
+
+			// From here the change runs to completion without asking again.
+			completed := false
+			for range 20 {
+				res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+				require.NoError(t, err)
+				require.False(t, res.TerminalFailure, "unexpected terminal failure: %#v", superset.Status)
+				if res.Complete {
+					completed = true
+					break
+				}
+				require.NotEqualValues(t, "AwaitingApproval", superset.Status.Phase,
+					"the change was gated again: %#v", superset.Status.Lifecycle.Upgrade)
+				require.Equal(t, token, superset.Status.Lifecycle.Upgrade.ApprovalToken,
+					"the change's approval token must not change while it runs")
+				for _, taskType := range []string{taskTypeMigrate, taskTypeInit} {
+					job, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskType))
+					require.NoError(t, err)
+					if job != nil && !jobComplete(job) && !jobFailed(job) {
+						markJobSucceeded(t, c, job)
+					}
+				}
+			}
+			require.True(t, completed, "expected the change to complete; status=%#v", superset.Status)
+			assert.Equal(t, "apache/superset:"+tt.target, superset.Status.LastLifecycleImage)
+			assert.Nil(t, superset.Status.Lifecycle.Upgrade, "settling clears the upgrade context")
+			assert.Equal(t, tt.wantDowngradeDetected, countEvents(recorder, "DowngradeDetected"))
+		})
+	}
+}
+
+// runUntilInitFails moves the image to tag and reconciles until migrate
+// succeeds and init then fails for good, approving the change if it's gated.
+func runUntilInitFails(t *testing.T, r *SupersetReconciler, c client.Client, superset *supersetv1alpha1.Superset, tag string) {
+	t.Helper()
+	ctx := context.Background()
+	superset.Spec.Image.Tag = tag
+	for range 20 {
+		res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+		require.NoError(t, err)
+		if res.TerminalFailure {
+			require.EqualValues(t, "Complete", superset.Status.Lifecycle.Migrate.State)
+			require.EqualValues(t, "Failed", superset.Status.Lifecycle.Init.State)
+			return
+		}
+		if superset.Status.Phase == supersetv1alpha1.SupersetPhaseAwaitingApproval {
+			superset.Annotations = map[string]string{
+				annotationApproveUpgrade: superset.Status.Lifecycle.Upgrade.ApprovalToken,
+			}
+			continue
+		}
+		migrateJob, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskTypeMigrate))
+		require.NoError(t, err)
+		if migrateJob != nil && !jobComplete(migrateJob) {
+			markJobSucceeded(t, c, migrateJob)
+		}
+		initJob, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskTypeInit))
+		require.NoError(t, err)
+		if initJob != nil && !jobComplete(initJob) && !jobFailed(initJob) {
+			markJobFailed(t, c, initJob)
+		}
+	}
+	t.Fatalf("expected init on %s to fail permanently; status=%#v", tag, superset.Status)
+}
+
+// drainEvents discards every event recorded so far.
+func drainEvents(recorder *events.FakeRecorder) {
+	for {
+		select {
+		case <-recorder.Events:
+		default:
+			return
+		}
+	}
+}
+
+// countEvents drains the recorder and counts the events that contain want.
+func countEvents(recorder *events.FakeRecorder, want string) int {
+	n := 0
+	for {
+		select {
+		case event := <-recorder.Events:
+			if strings.Contains(event, want) {
+				n++
+			}
+		default:
+			return n
+		}
+	}
 }
 
 // TestLifecyclePipeline_FailedMigrateReRunsOnSameReleaseVariant covers a
