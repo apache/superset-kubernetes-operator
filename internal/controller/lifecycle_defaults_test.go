@@ -139,6 +139,27 @@ func TestGetUpgradeMode(t *testing.T) {
 	})
 }
 
+func TestGetVersionPolicy(t *testing.T) {
+	t.Run("defaults to Allow when lifecycle nil", func(t *testing.T) {
+		assert.EqualValues(t, "Allow", getVersionPolicy(&supersetv1alpha1.Superset{}))
+	})
+
+	t.Run("defaults to Allow when unset", func(t *testing.T) {
+		superset := &supersetv1alpha1.Superset{Spec: supersetv1alpha1.SupersetSpec{
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{},
+		}}
+		assert.EqualValues(t, "Allow", getVersionPolicy(superset))
+	})
+
+	t.Run("returns Block when set", func(t *testing.T) {
+		policy := supersetv1alpha1.VersionPolicyBlock
+		superset := &supersetv1alpha1.Superset{Spec: supersetv1alpha1.SupersetSpec{
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{VersionPolicy: &policy},
+		}}
+		assert.EqualValues(t, "Block", getVersionPolicy(superset))
+	})
+}
+
 func TestSuffixForTaskType(t *testing.T) {
 	tests := []struct {
 		taskType string

@@ -171,6 +171,80 @@ func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedTarget(t *testing.T
 	}
 }
 
+// TestCheckUpgradeGates_SupervisedBlockedDowngradeNeedsOneApproval checks that
+// Supervised and versionPolicy Block share one approval token: a single
+// annotation releases a blocked downgrade, rather than one per gate.
+func TestCheckUpgradeGates_SupervisedBlockedDowngradeNeedsOneApproval(t *testing.T) {
+	mode := supersetv1alpha1.UpgradeModeSupervised
+	policy := supersetv1alpha1.VersionPolicyBlock
+	lastImage := "apache/superset:6.1.0"
+	currentImage := "apache/superset:6.0.0"
+	superset := &supersetv1alpha1.Superset{
+		Name:      "test",
+		Namespace: "default",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{UpgradeMode: &mode, VersionPolicy: &policy},
+		},
+		Status: supersetv1alpha1.SupersetStatus{
+			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
+		},
+	}
+	r := &SupersetReconciler{}
+
+	if !r.checkUpgradeGates(context.Background(), superset, true, lastImage, currentImage) {
+		t.Fatal("expected the downgrade to be gated")
+	}
+	if !hasConditionReason(superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete, "DowngradeAwaitingApproval") {
+		t.Fatalf("expected reason DowngradeAwaitingApproval, got %#v", superset.Status.Conditions)
+	}
+
+	superset.Annotations = map[string]string{annotationApproveUpgrade: upgradeApprovalToken(lastImage, currentImage)}
+	if r.checkUpgradeGates(context.Background(), superset, true, lastImage, currentImage) {
+		t.Fatal("expected one approval annotation to release both gates")
+	}
+}
+
+// TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedDowngrade checks
+// that approving one blocked downgrade doesn't approve a different target.
+func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedDowngrade(t *testing.T) {
+	policy := supersetv1alpha1.VersionPolicyBlock
+	lastImage := "apache/superset:6.1.0"
+	oldTarget := "apache/superset:6.0.1"
+	newTarget := "apache/superset:6.0.0"
+	superset := &supersetv1alpha1.Superset{
+		Name:      "test",
+		Namespace: "default",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{VersionPolicy: &policy},
+		},
+		Status: supersetv1alpha1.SupersetStatus{
+			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
+		},
+	}
+	r := &SupersetReconciler{}
+
+	r.checkUpgradeGates(context.Background(), superset, true, lastImage, oldTarget)
+	superset.Annotations = map[string]string{annotationApproveUpgrade: upgradeApprovalToken(lastImage, oldTarget)}
+
+	if !r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget) {
+		t.Fatal("expected the approval for 6.0.1 to leave the downgrade to 6.0.0 gated")
+	}
+	if got := superset.Status.Lifecycle.Upgrade.ToTag; got != "6.0.0" {
+		t.Fatalf("expected upgrade context to move to 6.0.0, got %q", got)
+	}
+
+	// The first pass for a new target gates whatever the annotation says,
+	// because no context for it was recorded yet. Now that one is, the stale
+	// token is what keeps the downgrade gated.
+	if !r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget) {
+		t.Fatal("expected the stale 6.0.1 approval to leave the recorded 6.0.0 downgrade gated")
+	}
+	superset.Annotations[annotationApproveUpgrade] = upgradeApprovalToken(lastImage, newTarget)
+	if r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget) {
+		t.Fatal("expected the 6.0.0 approval to release the downgrade")
+	}
+}
+
 // TestClearUpgradeApprovalAnnotation_RemovesAnnotation covers finding #6:
 // the annotation-clearing helper must actually remove the annotation when
 // invoked. This guards the "happy path" piece of the bug fix.

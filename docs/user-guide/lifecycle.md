@@ -47,7 +47,7 @@ Each task has hardcoded trigger inputs — what it watches for changes:
 | Task | Watches | Re-runs when... |
 |------|---------|-----------------|
 | Seed | `trigger`, `cronSchedule` tick, `source`, `excludeTables`, `excludeTableData`, `postSeedSQL`, seed (database-tool) image, target Superset image | Trigger value changes, schedule tick boundary crossed, source or seed settings change, or the target image changes (so the data set is re-seeded before migrate runs against it) |
-| Migrate | `trigger`, lifecycle image, bootstrap script, `metastore.createDatabase`; when `createDatabase` is set, also the target metastore type, host, port, database, username (literal values or Secret selector references), and the create-database init-container script | Trigger value changes, image tag or repository changes, bootstrap script changes, `createDatabase` is toggled, or the create-database target changes |
+| Migrate | `trigger`, the Superset release of the lifecycle image, bootstrap script, `metastore.createDatabase`; when `createDatabase` is set, also the target metastore type, host, port, database, username (literal values or Secret selector references), and the create-database init-container script | Trigger value changes, the image moves to a different release or repository (see [Changing the image tag](#changing-the-image-tag)), bootstrap script changes, `createDatabase` is toggled, or the create-database target changes |
 | Rotate | `trigger`, lifecycle image, bootstrap script, `secretKey`/`secretKeyFrom`, `previousSecretKey`/`previousSecretKeyFrom` | Trigger value changes, image changes, bootstrap script changes, or the current or previous secret key (or its Secret reference) changes |
 | Init | `trigger`, lifecycle image, bootstrap script, rendered lifecycle `superset_config.py`, injected env vars (secret key, metastore, Valkey, and admin user settings) | Trigger value changes, image changes, bootstrap script changes, or any change to the rendered config or injected env vars |
 
@@ -138,7 +138,7 @@ kubectl annotate superset my-superset \
   superset.apache.org/approve-upgrade="${TOKEN}" --overwrite
 ```
 
-The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. You can monitor the upgrade status with:
+The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`, unless migrate already completed on the newer release (for example, init failed after it). The database is then on that release, so setting the image back is a new change, compared against the image migrate ran on, and it needs its own approval. You can monitor the upgrade status with:
 
 ```bash
 kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
@@ -146,11 +146,44 @@ kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
 
 ### Changing the image tag
 
-Any change to the resolved lifecycle image tag re-runs the migrate task (`superset db upgrade`), whether the new tag is a higher or lower version. The operator does not compare versions — it runs `superset db upgrade` on every image change.
+Changing the resolved lifecycle image to a different Superset release re-runs the migrate task (`superset db upgrade`), whether the new release is higher or lower. To warn about or hold a move to a lower release, set [`versionPolicy`](#version-policy).
+
+A different image of the **same release** keeps the completed migrate: migrate and its drain are skipped, and init still re-runs against the new image. Two images are the same release when they come from the same repository and their tags name the same version after the operator ignores:
+
+- a leading `v` (`v6.0.0`)
+- the build-variant suffixes `-dev`, `-lean`, `-arm` and `-py3NN` (such as `-py312`), alone or combined (`6.0.0-dev-arm`)
+
+For example, `apache/superset:6.0.0` → `apache/superset:6.0.0-py312` skips migrate. A digest pinned after the tag (`6.0.0@sha256:…`) is ignored for this comparison. A release candidate is its own release, so `6.0.0rc4` → `6.0.0` re-runs migrate. Any other tag, such as `latest`, `master`, a commit SHA, a date stamp or another suffix (`-websocket`), re-runs migrate on every change, as does moving the same tag to a different repository or mirror. When `lifecycle.seed` is configured, any image change still re-seeds, which re-runs migrate after it, and a configured `lifecycle.rotate` also re-runs on any image change.
 
 The migrate trigger keys off the resolved `repository:tag` string, not the underlying image digest. Mutable tags therefore do **not** re-run migrate: repointing a tag such as `latest` (or any tag) at a new digest leaves the string unchanged, so no migration runs. To force a migration, change the tag to a distinct value or bump `migrate.trigger`.
 
 Migrate only ever runs `superset db upgrade`; the operator never runs `superset db downgrade` (Superset's down migrations are poorly tested and often break). So pinning back to an older image re-runs the forward migration rather than reversing the schema — you are responsible for ensuring the database is compatible with the target image, for example by restoring a backup taken before the upgrade. Take a backup before every upgrade so you can revert if needed.
+
+## Version Policy
+
+The `versionPolicy` field controls what happens when the lifecycle image moves to a lower Superset release (a downgrade):
+
+- **Allow** (default) — the downgrade proceeds like any other image change
+- **Warn** — the downgrade proceeds, and the operator records a `DowngradeDetected` Warning event
+- **Block** — the operator waits in `AwaitingApproval` until you approve the downgrade
+
+```yaml
+spec:
+  lifecycle:
+    versionPolicy: Block
+```
+
+The operator compares the old and new images the same way it decides whether they are the [same release](#changing-the-image-tag), and records the result in `status.lifecycle.upgrade.direction` as `Upgrade`, `Downgrade`, `Same` or `Unknown`. A release candidate is lower than its release, so `6.0.0` → `6.0.0rc4` is a downgrade.
+
+A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending, nothing needs approval, and the operator clears `status.lifecycle.upgrade`.
+
+Once migrate has completed on the newer release, setting the image back no longer cancels anything. This happens when an upgrade migrates the database and then fails, for example in init: the database is already on the newer release, so the operator compares against the image migrate ran on, and moving back is a downgrade that `Block` gates and `Warn` reports like any other. This is the usual rollback after a failed upgrade: restore the backup, set the image back, then approve. The change keeps the same approval token while its tasks run, so it's approved once.
+
+When the operator can't compare the two images — a tag that isn't a Superset release (`latest`, `master`, a commit SHA, a date stamp) or images from different repositories — the change is never blocked. Under `Warn` or `Block`, the operator records a `VersionComparisonSkipped` Warning event and proceeds.
+
+`versionPolicy` guards against accidental downgrades; it doesn't enforce them. Changing the repository and the tag in one edit (for example, moving to a mirror at an older release) can't be compared, so `Block` lets it through. Anyone who can edit the `Superset` resource can also approve a blocked change (see [Security](../reference/security.md)), so control who can change the image with RBAC or an admission policy.
+
+Each event is recorded once per image change, not on every reconcile.
 
 ## Drain Behavior
 
@@ -249,7 +282,9 @@ The following diagram shows the lifecycle pipeline. Tasks execute sequentially; 
 flowchart TD
     A[Reconcile] --> B{Lifecycle disabled?}
     B -->|Yes| Z[Components reconcile normally]
-    B -->|No| C{upgradeMode}
+    B -->|No| V{Downgrade with versionPolicy Block?}
+    V -->|Yes| D
+    V -->|No| C{upgradeMode}
     C -->|Automatic| E
     C -->|Supervised| D[Await approval]
     D --> E{Any task requires drain?}
@@ -563,7 +598,7 @@ The lifecycle uses a **checksum chain** to determine which tasks execute and whi
 
 **Upstream propagation is automatic:** when seed re-runs (e.g., trigger changed), its status checksum changes. That new value flows into migrate's checksum computation, making it differ from its stored value — so migrate re-runs too. The chain continues transitively through rotate to init.
 
-**Isolation by design:** each task watches only its own relevant inputs. Migrate is image/schema-version driven and intentionally ignores feature/config changes — a config tweak does not re-run migrations. Init is the config-sensitive task: rendered `superset_config.py` changes propagate here. Seed tracks both the source connection identity and the *target* Superset image, so a staging image change triggers a fresh seed before migrations re-run. Rotate fires on secret-key transitions.
+**Isolation by design:** each task watches only its own relevant inputs. Migrate is driven by the Superset release of the lifecycle image (a build variant of the same release keeps the checksum) and intentionally ignores feature/config changes — a config tweak does not re-run migrations. Init is the config-sensitive task: rendered `superset_config.py` changes propagate here. Seed tracks both the source connection identity and the *target* Superset image, so a staging image change triggers a fresh seed before migrations re-run. Rotate fires on secret-key transitions.
 
 **What checksums do NOT cover:** checksums hash *task-semantic* inputs only. Pod-level fields like resource requests/limits, node selectors, tolerations, affinity, and other `podTemplate` knobs are not part of the task checksum and do not by themselves trigger a re-run. Such changes apply on the next execution that *is* triggered by a semantic input change. This is intentional: a pure scheduling tweak should not, for example, re-run a destructive `seed`.
 
@@ -632,7 +667,7 @@ Task Job names are deterministic: `{parentName}-{taskType}` (e.g. `my-superset-m
 | `Initializing` | First deployment — lifecycle tasks running for the first time |
 | `Upgrading` | Image tag change detected — lifecycle tasks running against the new image |
 | `Blocked` | Configuration error (e.g. an invalid `seed.cronSchedule`) — lifecycle tasks will not run until corrected |
-| `AwaitingApproval` | Supervised upgrade mode — waiting for the target-bound approval annotation before proceeding |
+| `AwaitingApproval` | Supervised upgrade mode, or a downgrade under `versionPolicy: Block` — waiting for the target-bound approval annotation before proceeding |
 
 Drain progress appears in the `Lifecycle` column and `status.lifecycle.phase=Draining`, while the top-level phase remains `Initializing` or `Upgrading`.
 

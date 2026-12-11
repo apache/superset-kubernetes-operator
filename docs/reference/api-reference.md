@@ -665,6 +665,7 @@ _Appears in:_
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
 | `upgradeMode` _[UpgradeMode](#upgrademode)_ | UpgradeMode controls whether upgrades require manual approval. Automatic runs immediately on image change; Supervised waits for an approval annotation matching the recorded upgrade token before proceeding. | Automatic | Enum: [Automatic Supervised] <br />Optional: \{\} <br /> |
+| `versionPolicy` _[VersionPolicy](#versionpolicy)_ | VersionPolicy controls what happens when the lifecycle image moves to an older Superset release. Allow runs migrate as for any image change; Warn does the same and records a Warning event; Block waits in AwaitingApproval until the approval annotation matches the recorded upgrade token. Superset has no supported down migration, so restore a database backup taken before the upgrade before approving a downgrade. Tags that can't be compared (commit SHAs, latest) are never blocked; Warn and Block record a Warning event for them. | Allow | Enum: [Allow Warn Block] <br />Optional: \{\} <br /> |
 | `disabled` _boolean_ | Set to true to skip all lifecycle tasks entirely. |  | Optional: \{\} <br /> |
 | `image` _[ImageOverrideSpec](#imageoverridespec)_ | Image override for lifecycle task Jobs. |  | Optional: \{\} <br /> |
 | `podTemplate` _[PodTemplate](#podtemplate)_ | Pod and container template for lifecycle task Jobs. |  | Optional: \{\} <br /> |
@@ -1416,8 +1417,30 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `fromTag` _string_ | FromTag is the image tag previously reconciled. |  | Optional: \{\} <br /> |
 | `toTag` _string_ | ToTag is the image tag being reconciled. |  | Optional: \{\} <br /> |
+| `fromImage` _string_ | FromImage is the full image reference the change is compared from. The operator keeps comparing against it until the change settles, so the change's approval token stays the same while its tasks run. |  | Optional: \{\} <br /> |
+| `direction` _[UpgradeDirection](#upgradedirection)_ | Direction is how the change moves the Superset release, as compared from the two image tags. |  | Enum: [Upgrade Downgrade Same Unknown] <br />Optional: \{\} <br /> |
 | `approvalToken` _string_ | ApprovalToken is the annotation value required to approve this exact upgrade transition. |  | Optional: \{\} <br /> |
 | `startedAt` _[Time](https://pkg.go.dev/k8s.io/apimachinery/pkg/apis/meta/v1#Time)_ | When the operator first observed this upgrade. |  | Optional: \{\} <br /> |
+
+
+#### UpgradeDirection
+
+_Underlying type:_ _string_
+
+UpgradeDirection is how a lifecycle image change moves the Superset release.
+
+_Validation:_
+- Enum: [Upgrade Downgrade Same Unknown]
+
+_Appears in:_
+- [UpgradeContext](#upgradecontext)
+
+| Field | Description |
+| --- | --- |
+| `Upgrade` | UpgradeDirectionUpgrade means the new image is a later Superset release. |
+| `Downgrade` | UpgradeDirectionDowngrade means the new image is an earlier Superset release. |
+| `Same` | UpgradeDirectionSame means both images are builds of the same Superset release, such as 6.0.0 and 6.0.0-py312. |
+| `Unknown` | UpgradeDirectionUnknown means the releases can't be compared: a tag isn't a Superset release (a commit SHA, latest, an unknown suffix), or the images come from different repositories. |
 
 
 #### UpgradeMode
@@ -1544,6 +1567,26 @@ _Appears in:_
 | `celeryBroker` _[ValkeyCelerySpec](#valkeyceleryspec)_ | Celery broker (CeleryConfig.broker_url). Default: db=0. |  | Optional: \{\} <br /> |
 | `celeryResultBackend` _[ValkeyCelerySpec](#valkeyceleryspec)_ | Celery result backend (CeleryConfig.result_backend). Default: db=0. |  | Optional: \{\} <br /> |
 | `resultsBackend` _[ValkeyResultsBackendSpec](#valkeyresultsbackendspec)_ | SQL Lab async results backend (RESULTS_BACKEND). Default: db=6, prefix="superset_results_". |  | Optional: \{\} <br /> |
+
+
+#### VersionPolicy
+
+_Underlying type:_ _string_
+
+VersionPolicy controls what the operator does when a lifecycle image change
+moves to an older Superset release, or to a tag it can't compare.
+
+_Validation:_
+- Enum: [Allow Warn Block]
+
+_Appears in:_
+- [LifecycleSpec](#lifecyclespec)
+
+| Field | Description |
+| --- | --- |
+| `Allow` | VersionPolicyAllow runs lifecycle tasks on any image change, including a downgrade, without warning. |
+| `Warn` | VersionPolicyWarn runs lifecycle tasks on any image change and records a Warning event for a downgrade or a tag that can't be compared. |
+| `Block` | VersionPolicyBlock waits in AwaitingApproval on a downgrade until the approval annotation matches the recorded upgrade token, and records a Warning event for a tag that can't be compared. |
 
 
 #### WebServerComponentSpec
