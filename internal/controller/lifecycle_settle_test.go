@@ -232,6 +232,17 @@ func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedDowngrade(t *testin
 	if got := superset.Status.Lifecycle.Upgrade.ToTag; got != "6.0.0" {
 		t.Fatalf("expected upgrade context to move to 6.0.0, got %q", got)
 	}
+
+	// The first pass for a new target gates whatever the annotation says,
+	// because no context for it was recorded yet. Now that one is, the stale
+	// token is what keeps the downgrade gated.
+	if !r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget) {
+		t.Fatal("expected the stale 6.0.1 approval to leave the recorded 6.0.0 downgrade gated")
+	}
+	superset.Annotations[annotationApproveUpgrade] = upgradeApprovalToken(lastImage, newTarget)
+	if r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget) {
+		t.Fatal("expected the 6.0.0 approval to release the downgrade")
+	}
 }
 
 // TestClearUpgradeApprovalAnnotation_RemovesAnnotation covers finding #6:
