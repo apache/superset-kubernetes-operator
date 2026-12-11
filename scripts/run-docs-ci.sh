@@ -45,13 +45,12 @@ release_vars() {
 }
 
 set_release_args() {
-  local -n args="$1"
-  args=()
+  release_args=()
   if is_release; then
     release_vars
-    args=(--release "$VERSION")
+    release_args=(--release "$VERSION")
     if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "${DOCS_FORCE:-false}" == true ]]; then
-      args+=(--force)
+      release_args+=(--force)
     fi
   fi
 }
