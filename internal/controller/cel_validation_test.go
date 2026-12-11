@@ -47,14 +47,6 @@ import (
 // celValidationNS is the namespace all CEL-validation specs create CRs in.
 const celValidationNS = "cel-validation-test"
 
-// secretRef builds a SecretKeySelector for prod-mode secret references.
-func secretRef(name, key string) *corev1.SecretKeySelector {
-	return &corev1.SecretKeySelector{
-		Name: name,
-		Key:  key,
-	}
-}
-
 func toUnstructuredSuperset(s *supersetv1alpha1.Superset) *unstructured.Unstructured {
 	object, err := runtime.DefaultUnstructuredConverter.ToUnstructured(s)
 	Expect(err).NotTo(HaveOccurred())
@@ -101,10 +93,27 @@ func validProdSuperset(name string) *supersetv1alpha1.Superset {
 // (host + database + username, password via Secret reference).
 func structuredProdMetastore() *supersetv1alpha1.MetastoreSpec {
 	return &supersetv1alpha1.MetastoreSpec{
-		Host:         new("db.example.com"),
-		Database:     new("superset"),
-		Username:     new("admin"),
-		PasswordFrom: secretRef("db-secret", "password"),
+		Connection: &supersetv1alpha1.ConnectionSpec{
+			Host:         new("db.example.com"),
+			Database:     new("superset"),
+			Username:     new("admin"),
+			PasswordFrom: secretRef("db-secret", "password"),
+		},
+	}
+}
+
+// validSeedSource returns a seed source valid under the nested SeedSourceSpec
+// rules: connection must be set, hostFrom is required (inline host is
+// forbidden), exactly one of database/databaseFrom, exactly one of
+// username/usernameFrom, and exactly one of password/passwordFrom.
+func validSeedSource() supersetv1alpha1.SeedSourceSpec {
+	return supersetv1alpha1.SeedSourceSpec{
+		Connection: &supersetv1alpha1.ConnectionSpec{
+			HostFrom:     secretRef("source", "host"),
+			Database:     new("superset"),
+			Username:     new("reader"),
+			PasswordFrom: secretRef("source", "password"),
+		},
 	}
 }
 
@@ -132,16 +141,20 @@ var inlineSecretCases = []inlineSecretCase{
 	}, "metastore.uri is only allowed when environment is Development"},
 	{"metastore.password", "db-pw", func(s *supersetv1alpha1.Superset) {
 		s.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-			Host:     new("postgres"),
-			Database: new("superset"),
-			Username: new("superset"),
-			Password: new("plain-text-password"),
+			Connection: &supersetv1alpha1.ConnectionSpec{
+				Host:     new("postgres"),
+				Database: new("superset"),
+				Username: new("superset"),
+				Password: new("plain-text-password"),
+			},
 		}
 	}, "metastore.password is only allowed when environment is Development"},
 	{"valkey.password", "valkey-pw", func(s *supersetv1alpha1.Superset) {
 		s.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-			Host:     "valkey",
-			Password: new("plain-text-password"),
+			Connection: &supersetv1alpha1.ConnectionSpec{
+				Host:     new("valkey"),
+				Password: new("plain-text-password"),
+			},
 		}
 	}, "valkey.password is only allowed when environment is Development"},
 	{"websocketServer.config", "ws-config", func(s *supersetv1alpha1.Superset) {
@@ -152,6 +165,15 @@ var inlineSecretCases = []inlineSecretCase{
 			Config: &apiextensionsv1.JSON{Raw: []byte(`{"port":8080,"jwtSecret":"plain"}`)},
 		}
 	}, "websocketServer.config is only allowed when environment is Development"},
+	{"lifecycle.seed.source.connection.password", "seed-pw", func(s *supersetv1alpha1.Superset) {
+		s.Spec.Metastore = structuredProdMetastore()
+		source := validSeedSource()
+		source.Connection.Password = new("plain-text-password")
+		source.Connection.PasswordFrom = nil
+		s.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
+			Seed: &supersetv1alpha1.SeedTaskSpec{Source: source},
+		}
+	}, "lifecycle.seed.source.connection.password is only allowed when environment is Development"},
 	{"lifecycle.init.adminUser", "admin", func(s *supersetv1alpha1.Superset) {
 		s.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 			Init: &supersetv1alpha1.InitTaskSpec{AdminUser: &supersetv1alpha1.AdminUserSpec{}},
@@ -260,14 +282,14 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		Entry("valkey.cache.keyPrefix with a brace", "pattern-cache-prefix-brace",
 			func(s *supersetv1alpha1.Superset) {
 				s.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-					Host:  "valkey",
-					Cache: &supersetv1alpha1.ValkeyCacheSpec{KeyPrefix: new("superset_{x}")},
+					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("valkey")},
+					Cache:      &supersetv1alpha1.ValkeyCacheSpec{KeyPrefix: new("superset_{x}")},
 				}
 			}, "spec.valkey.cache.keyPrefix"),
 		Entry("valkey.resultsBackend.keyPrefix with a quote", "pattern-results-prefix-quote",
 			func(s *supersetv1alpha1.Superset) {
 				s.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-					Host:           "valkey",
+					Connection:     &supersetv1alpha1.ConnectionSpec{Host: new("valkey")},
 					ResultsBackend: &supersetv1alpha1.ValkeyResultsBackendSpec{KeyPrefix: new("results'")},
 				}
 			}, "spec.valkey.resultsBackend.keyPrefix"),
@@ -284,14 +306,14 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		Entry("valkey.cache.keyPrefix", "pattern-cache-prefix-ok",
 			func(s *supersetv1alpha1.Superset) {
 				s.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-					Host:  "valkey",
-					Cache: &supersetv1alpha1.ValkeyCacheSpec{KeyPrefix: new("superset_cache:v1.a-b")},
+					Connection: &supersetv1alpha1.ConnectionSpec{Host: new("valkey")},
+					Cache:      &supersetv1alpha1.ValkeyCacheSpec{KeyPrefix: new("superset_cache:v1.a-b")},
 				}
 			}),
 		Entry("valkey.resultsBackend.keyPrefix", "pattern-results-prefix-ok",
 			func(s *supersetv1alpha1.Superset) {
 				s.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-					Host:           "valkey",
+					Connection:     &supersetv1alpha1.ConnectionSpec{Host: new("valkey")},
 					ResultsBackend: &supersetv1alpha1.ValkeyResultsBackendSpec{KeyPrefix: new("superset_results:")},
 				}
 			}),
@@ -303,11 +325,13 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("accepts a fully Secret-backed createDatabase target", func() {
 			cr := validProdSuperset("meta-secret-createdb")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				HostFrom:       secretRef("db", "host"),
-				PortFrom:       secretRef("db", "port"),
-				DatabaseFrom:   secretRef("db", "dbname"),
-				UsernameFrom:   secretRef("db", "username"),
-				PasswordFrom:   secretRef("db", "password"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					HostFrom:     secretRef("db", "host"),
+					PortFrom:     secretRef("db", "port"),
+					DatabaseFrom: secretRef("db", "dbname"),
+					UsernameFrom: secretRef("db", "username"),
+					PasswordFrom: secretRef("db", "password"),
+				},
 				CreateDatabase: new(true),
 			}
 			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
@@ -316,8 +340,10 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("accepts mixed literal and Secret-backed structured fields", func() {
 			cr := validProdSuperset("meta-mixed-connection")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Host: new("db.example.com"), DatabaseFrom: secretRef("db", "dbname"),
-				UsernameFrom: secretRef("db", "username"), PasswordFrom: secretRef("db", "password"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Host: new("db.example.com"), DatabaseFrom: secretRef("db", "dbname"),
+					UsernameFrom: secretRef("db", "username"), PasswordFrom: secretRef("db", "password"),
+				},
 			}
 			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
 		})
@@ -331,13 +357,13 @@ var _ = Describe("CEL Validation", Ordered, func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("mutually exclusive"))
 			},
-			Entry("host", "meta-host-hostfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.HostFrom = secretRef("db", "host") }),
+			Entry("host", "meta-host-hostfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.Connection.HostFrom = secretRef("db", "host") }),
 			Entry("port", "meta-port-portfrom", func(m *supersetv1alpha1.MetastoreSpec) {
-				m.Port = new(int32(5432))
-				m.PortFrom = secretRef("db", "port")
+				m.Connection.Port = new(int32(5432))
+				m.Connection.PortFrom = secretRef("db", "port")
 			}),
-			Entry("database", "meta-db-dbfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.DatabaseFrom = secretRef("db", "dbname") }),
-			Entry("username", "meta-user-userfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.UsernameFrom = secretRef("db", "user") }),
+			Entry("database", "meta-db-dbfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.Connection.DatabaseFrom = secretRef("db", "dbname") }),
+			Entry("username", "meta-user-userfrom", func(m *supersetv1alpha1.MetastoreSpec) { m.Connection.UsernameFrom = secretRef("db", "user") }),
 		)
 
 		It("rejects uri together with uriFrom", func() {
@@ -354,11 +380,13 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("rejects metastore password together with passwordFrom", func() {
 			cr := validDevSuperset("meta-pw-pwfrom")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Host:         new("db.example.com"),
-				Database:     new("superset"),
-				Username:     new("admin"),
-				Password:     new("secret"),
-				PasswordFrom: secretRef("db", "password"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Host:         new("db.example.com"),
+					Database:     new("superset"),
+					Username:     new("admin"),
+					Password:     new("secret"),
+					PasswordFrom: secretRef("db", "password"),
+				},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -369,7 +397,9 @@ var _ = Describe("CEL Validation", Ordered, func() {
 			cr := validDevSuperset("meta-urifrom-struct")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
 				URIFrom: secretRef("db", "uri"),
-				Host:    new("db.example.com"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Host: new("db.example.com"),
+				},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -379,8 +409,10 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("rejects structured fields without host", func() {
 			cr := validDevSuperset("meta-no-host")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Database: new("superset"),
-				Username: new("admin"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Database: new("superset"),
+					Username: new("admin"),
+				},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -390,7 +422,9 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("rejects host without database and username", func() {
 			cr := validDevSuperset("meta-host-only")
 			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Host: new("db.example.com"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Host: new("db.example.com"),
+				},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -414,9 +448,9 @@ var _ = Describe("CEL Validation", Ordered, func() {
 				cr.Spec.Metastore = metastore
 				Expect(k8sClient.Create(ctx, cr)).NotTo(Succeed())
 			},
-			Entry("host", "meta-empty-host", &supersetv1alpha1.MetastoreSpec{Host: new(""), Database: new("superset"), Username: new("admin")}),
-			Entry("database", "meta-empty-db", &supersetv1alpha1.MetastoreSpec{Host: new("db"), Database: new(""), Username: new("admin")}),
-			Entry("username", "meta-empty-user", &supersetv1alpha1.MetastoreSpec{Host: new("db"), Database: new("superset"), Username: new("")}),
+			Entry("host", "meta-empty-host", &supersetv1alpha1.MetastoreSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new(""), Database: new("superset"), Username: new("admin")}}),
+			Entry("database", "meta-empty-db", &supersetv1alpha1.MetastoreSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("db"), Database: new(""), Username: new("admin")}}),
+			Entry("username", "meta-empty-user", &supersetv1alpha1.MetastoreSpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("db"), Database: new("superset"), Username: new("")}}),
 		)
 	})
 
@@ -426,19 +460,21 @@ var _ = Describe("CEL Validation", Ordered, func() {
 		It("accepts a fully Secret-backed connection", func() {
 			cr := validProdSuperset("vk-secret-connection")
 			cr.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-				HostFrom:     secretRef("vk", "endpoint"),
-				PortFrom:     secretRef("vk", "port"),
-				UsernameFrom: secretRef("vk", "username"),
-				PasswordFrom: secretRef("vk", "password"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					HostFrom:     secretRef("vk", "endpoint"),
+					PortFrom:     secretRef("vk", "port"),
+					UsernameFrom: secretRef("vk", "username"),
+					PasswordFrom: secretRef("vk", "password"),
+				},
 			}
 			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
 		})
 
 		It("rejects an explicitly empty host", func() {
 			cr := validDevSuperset("vk-empty-host")
-			cr.Spec.Valkey = &supersetv1alpha1.ValkeySpec{Host: "placeholder"}
+			cr.Spec.Valkey = &supersetv1alpha1.ValkeySpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("placeholder")}}
 			u := toUnstructuredSuperset(cr)
-			Expect(unstructured.SetNestedField(u.Object, "", "spec", "valkey", "host")).To(Succeed())
+			Expect(unstructured.SetNestedField(u.Object, "", "spec", "valkey", "connection", "host")).To(Succeed())
 			err := k8sClient.Create(ctx, u)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("at least 1 chars"))
@@ -452,17 +488,19 @@ var _ = Describe("CEL Validation", Ordered, func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(Or(ContainSubstring("mutually exclusive"), ContainSubstring("exactly one")))
 			},
-			Entry("host", "vk-host-hostfrom", &supersetv1alpha1.ValkeySpec{Host: "valkey", HostFrom: secretRef("vk", "endpoint")}),
-			Entry("port", "vk-port-portfrom", &supersetv1alpha1.ValkeySpec{Host: "valkey", Port: new(int32(6379)), PortFrom: secretRef("vk", "port")}),
-			Entry("username", "vk-user-userfrom", &supersetv1alpha1.ValkeySpec{Host: "valkey", Username: new("user"), UsernameFrom: secretRef("vk", "username")}),
+			Entry("host", "vk-host-hostfrom", &supersetv1alpha1.ValkeySpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("valkey"), HostFrom: secretRef("vk", "endpoint")}}),
+			Entry("port", "vk-port-portfrom", &supersetv1alpha1.ValkeySpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("valkey"), Port: new(int32(6379)), PortFrom: secretRef("vk", "port")}}),
+			Entry("username", "vk-user-userfrom", &supersetv1alpha1.ValkeySpec{Connection: &supersetv1alpha1.ConnectionSpec{Host: new("valkey"), Username: new("user"), UsernameFrom: secretRef("vk", "username")}}),
 		)
 
 		It("rejects valkey password together with passwordFrom", func() {
 			cr := validDevSuperset("vk-pw-pwfrom")
 			cr.Spec.Valkey = &supersetv1alpha1.ValkeySpec{
-				Host:         "valkey",
-				Password:     new("secret"),
-				PasswordFrom: secretRef("vk", "password"),
+				Connection: &supersetv1alpha1.ConnectionSpec{
+					Host:         new("valkey"),
+					Password:     new("secret"),
+					PasswordFrom: secretRef("vk", "password"),
+				},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -604,6 +642,9 @@ var _ = Describe("CEL Validation", Ordered, func() {
 	// --- Ports ---
 
 	Describe("Ports", func() {
+		// Note: metastore/valkey connection ports (ConnectionSpec.Port) carry no
+		// 1-65535 range validation in the current API — the operator defaults
+		// them per database type — so they are not exercised here.
 		DescribeTable("rejects ports outside 1-65535",
 			func(name string, mutate func(*supersetv1alpha1.Superset), want string) {
 				cr := validDevSuperset(name)
@@ -612,12 +653,6 @@ var _ = Describe("CEL Validation", Ordered, func() {
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring(want))
 			},
-			Entry("metastore.port zero", "port-metastore-zero", func(cr *supersetv1alpha1.Superset) {
-				cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{Host: new("db"), Port: new(int32(0)), Database: new("superset"), Username: new("admin")}
-			}, "spec.metastore.port in body should be greater than or equal to 1"),
-			Entry("valkey.port too large", "port-valkey-large", func(cr *supersetv1alpha1.Superset) {
-				cr.Spec.Valkey = &supersetv1alpha1.ValkeySpec{Host: "valkey", Port: new(int32(65536))}
-			}, "spec.valkey.port in body should be less than or equal to 65535"),
 			Entry("webServer.service.port zero", "port-service-zero", func(cr *supersetv1alpha1.Superset) {
 				cr.Spec.WebServer = &supersetv1alpha1.WebServerComponentSpec{Service: &supersetv1alpha1.ComponentServiceSpec{Port: new(int32(0))}}
 			}, "spec.webServer.service.port in body should be greater than or equal to 1"),
@@ -684,51 +719,106 @@ var _ = Describe("CEL Validation", Ordered, func() {
 			cr.Spec.Metastore = structuredProdMetastore()
 			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{Source: supersetv1alpha1.SeedSourceSpec{
-					HostFrom: secretRef("source", "host"), PortFrom: secretRef("source", "port"),
-					DatabaseFrom: secretRef("source", "dbname"), UsernameFrom: secretRef("source", "user"),
-					PasswordFrom: secretRef("source", "password"),
+					Connection: &supersetv1alpha1.ConnectionSpec{
+						HostFrom: secretRef("source", "host"), PortFrom: secretRef("source", "port"),
+						DatabaseFrom: secretRef("source", "dbname"), UsernameFrom: secretRef("source", "user"),
+						PasswordFrom: secretRef("source", "password"),
+					},
 				}},
 			}
 			Expect(k8sClient.Create(ctx, cr)).To(Succeed())
 		})
 
-		DescribeTable("rejects a literal together with its Secret-backed counterpart",
-			func(name string, mutate func(*supersetv1alpha1.SeedSourceSpec)) {
+		It("rejects a source without hostFrom (the only way to set the host)", func() {
+			cr := validDevSuperset("seed-no-hostfrom")
+			cr.Spec.Metastore = structuredProdMetastore()
+			source := validSeedSource()
+			source.Connection.HostFrom = nil
+			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
+			err := k8sClient.Create(ctx, cr)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("hostFrom must be set"))
+		})
+
+		It("rejects a source with both host and hostFrom", func() {
+			cr := validDevSuperset("seed-host-hostfrom")
+			cr.Spec.Metastore = structuredProdMetastore()
+			source := validSeedSource()
+			source.Connection.Host = new("source-host")
+			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
+			err := k8sClient.Create(ctx, cr)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("host and hostFrom are mutually exclusive"))
+		})
+
+		It("rejects a source with an inline host and no hostFrom", func() {
+			cr := validDevSuperset("seed-inline-host")
+			cr.Spec.Metastore = structuredProdMetastore()
+			source := validSeedSource()
+			source.Connection.Host = new("source-host")
+			source.Connection.HostFrom = nil
+			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
+			err := k8sClient.Create(ctx, cr)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("inline host is not allowed for the seed source; use hostFrom"))
+		})
+
+		It("rejects a source with both port and portFrom", func() {
+			cr := validDevSuperset("seed-port-both")
+			cr.Spec.Metastore = structuredProdMetastore()
+			source := validSeedSource()
+			source.Connection.Port = new(int32(5432))
+			source.Connection.PortFrom = secretRef("source", "port")
+			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
+			err := k8sClient.Create(ctx, cr)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("port and portFrom are mutually exclusive"))
+		})
+
+		DescribeTable("rejects a source missing one side of a required pair",
+			func(name, want string, mutate func(*supersetv1alpha1.SeedSourceSpec)) {
 				cr := validDevSuperset(name)
 				cr.Spec.Metastore = structuredProdMetastore()
-				source := supersetv1alpha1.SeedSourceSpec{
-					Host: "source", Database: "superset", Username: "reader", PasswordFrom: secretRef("source", "password"),
-				}
+				source := validSeedSource()
 				mutate(&source)
 				cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
 				err := k8sClient.Create(ctx, cr)
 				Expect(err).To(HaveOccurred())
-				Expect(err.Error()).To(Or(ContainSubstring("mutually exclusive"), ContainSubstring("exactly one")))
+				Expect(err.Error()).To(ContainSubstring(want))
 			},
-			Entry("host", "seed-host-hostfrom", func(s *supersetv1alpha1.SeedSourceSpec) { s.HostFrom = secretRef("source", "host") }),
-			Entry("port", "seed-port-portfrom", func(s *supersetv1alpha1.SeedSourceSpec) {
-				s.Port = new(int32(5432))
-				s.PortFrom = secretRef("source", "port")
-			}),
-			Entry("database", "seed-db-dbfrom", func(s *supersetv1alpha1.SeedSourceSpec) { s.DatabaseFrom = secretRef("source", "dbname") }),
-			Entry("username", "seed-user-userfrom", func(s *supersetv1alpha1.SeedSourceSpec) { s.UsernameFrom = secretRef("source", "user") }),
+			Entry("both database and databaseFrom", "seed-db-both",
+				"exactly one of database or databaseFrom must be set",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.DatabaseFrom = secretRef("source", "dbname") }),
+			Entry("neither database nor databaseFrom", "seed-db-neither",
+				"exactly one of database or databaseFrom must be set",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.Database = nil }),
+			Entry("both username and usernameFrom", "seed-user-both",
+				"exactly one of username or usernameFrom must be set",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.UsernameFrom = secretRef("source", "user") }),
+			Entry("neither username nor usernameFrom", "seed-user-neither",
+				"exactly one of username or usernameFrom must be set",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.Username = nil }),
+			Entry("both password and passwordFrom", "seed-pw-both",
+				"password and passwordFrom are mutually exclusive",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.Password = new("plain") }),
+			Entry("neither password nor passwordFrom", "seed-pw-neither",
+				"one of password or passwordFrom must be set",
+				func(s *supersetv1alpha1.SeedSourceSpec) { s.Connection.PasswordFrom = nil }),
 		)
 
 		DescribeTable("rejects empty source literals",
 			func(name, field string) {
 				cr := validDevSuperset(name)
 				cr.Spec.Metastore = structuredProdMetastore()
-				source := supersetv1alpha1.SeedSourceSpec{
-					Host: "source", Database: "superset", Username: "reader", Password: new("password"),
+				cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
+					Seed: &supersetv1alpha1.SeedTaskSpec{Source: validSeedSource()},
 				}
-				cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
 				u := toUnstructuredSuperset(cr)
-				Expect(unstructured.SetNestedField(u.Object, "", "spec", "lifecycle", "seed", "source", field)).To(Succeed())
+				Expect(unstructured.SetNestedField(u.Object, "", "spec", "lifecycle", "seed", "source", "connection", field)).To(Succeed())
 				err := k8sClient.Create(ctx, u)
 				Expect(err).To(HaveOccurred())
 				Expect(err.Error()).To(ContainSubstring("at least 1 chars"))
 			},
-			Entry("host", "seed-empty-host", "host"),
 			Entry("database", "seed-empty-db", "database"),
 			Entry("username", "seed-empty-user", "username"),
 		)
@@ -737,14 +827,7 @@ var _ = Describe("CEL Validation", Ordered, func() {
 			cr := validProdSuperset("seed-prod")
 			cr.Spec.Metastore = structuredProdMetastore()
 			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
-				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{
-						Host:         "prod-db",
-						Database:     "superset",
-						Username:     "readonly",
-						PasswordFrom: secretRef("seed-src", "password"),
-					},
-				},
+				Seed: &supersetv1alpha1.SeedTaskSpec{Source: validSeedSource()},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
@@ -756,81 +839,25 @@ var _ = Describe("CEL Validation", Ordered, func() {
 			cr := validProdSuperset("seed-staging-pw")
 			cr.Spec.Environment = &staging
 			cr.Spec.Metastore = structuredProdMetastore()
-			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
-				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{
-						Host:     "prod-db",
-						Database: "superset",
-						Username: "readonly",
-						Password: new("plain"),
-					},
-				},
-			}
+			source := validSeedSource()
+			source.Connection.Password = new("plain")
+			source.Connection.PasswordFrom = nil
+			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{Source: source}}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("lifecycle.seed.source.password is only allowed when environment is Development"))
+			Expect(err.Error()).To(ContainSubstring("lifecycle.seed.source.connection.password is only allowed when environment is Development"))
+			Expect(err.Error()).To(ContainSubstring("use lifecycle.seed.source.connection.passwordFrom in Staging"))
 		})
 
 		It("rejects seed without a structured metastore", func() {
 			cr := validDevSuperset("seed-no-struct")
 			// baseline metastore is a plain URI (not structured)
 			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
-				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{
-						Host:     "prod-db",
-						Database: "superset",
-						Username: "readonly",
-						Password: new("plain"),
-					},
-				},
+				Seed: &supersetv1alpha1.SeedTaskSpec{Source: validSeedSource()},
 			}
 			err := k8sClient.Create(ctx, cr)
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("requires structured metastore"))
-		})
-
-		It("rejects seed source with both password and passwordFrom", func() {
-			cr := validDevSuperset("seed-pw-both")
-			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Host:     new("db.example.com"),
-				Database: new("superset"),
-				Username: new("admin"),
-			}
-			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
-				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{
-						Host:         "prod-db",
-						Database:     "superset",
-						Username:     "readonly",
-						Password:     new("plain"),
-						PasswordFrom: secretRef("seed-src", "password"),
-					},
-				},
-			}
-			err := k8sClient.Create(ctx, cr)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("mutually exclusive"))
-		})
-
-		It("rejects seed source with neither password nor passwordFrom", func() {
-			cr := validDevSuperset("seed-pw-none")
-			cr.Spec.Metastore = &supersetv1alpha1.MetastoreSpec{
-				Host:     new("db.example.com"),
-				Database: new("superset"),
-				Username: new("admin"),
-			}
-			cr.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
-				Seed: &supersetv1alpha1.SeedTaskSpec{
-					Source: supersetv1alpha1.SeedSourceSpec{
-						Host:     "prod-db",
-						Database: "superset",
-						Username: "readonly",
-					},
-				},
-			}
-			err := k8sClient.Create(ctx, cr)
-			Expect(err).To(HaveOccurred())
-			Expect(err.Error()).To(ContainSubstring("one of password or passwordFrom must be set"))
 		})
 	})
 

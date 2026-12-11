@@ -43,8 +43,8 @@ const (
 // +kubebuilder:validation:XValidation:rule="has(self.secretKey) != has(self.secretKeyFrom)",message="exactly one of secretKey (dev only) or secretKeyFrom must be set"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.secretKey)",message="secretKey is only allowed when environment is Development; use secretKeyFrom in Staging or Production"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.metastore) || !has(self.metastore.uri)",message="metastore.uri is only allowed when environment is Development; use metastore.uriFrom in Staging or Production"
-// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.metastore) || !has(self.metastore.password)",message="metastore.password is only allowed when environment is Development; use metastore.passwordFrom in Staging or Production"
-// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.valkey) || !has(self.valkey.password)",message="valkey.password is only allowed when environment is Development; use valkey.passwordFrom in Staging or Production"
+// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.metastore) || !(has(self.metastore) && has(self.metastore.connection) && has(self.metastore.connection.password))",message="metastore.password is only allowed when environment is Development; use metastore.passwordFrom in Staging or Production"
+// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.valkey) || !(has(self.valkey) && has(self.valkey.connection) && has(self.valkey.connection.password))",message="valkey.password is only allowed when environment is Development; use valkey.passwordFrom in Staging or Production"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.lifecycle) || !has(self.lifecycle.init) || !has(self.lifecycle.init.adminUser)",message="lifecycle.init.adminUser is only allowed when environment is Development"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.lifecycle) || !has(self.lifecycle.init) || !has(self.lifecycle.init.loadExamples)",message="lifecycle.init.loadExamples is only allowed when environment is Development"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.websocketServer) || !has(self.websocketServer.config)",message="websocketServer.config is only allowed when environment is Development; use websocketServer.configFrom to reference a Secret in Staging or Production"
@@ -52,8 +52,8 @@ const (
 // +kubebuilder:validation:XValidation:rule="!has(self.networking) || !has(self.networking.gateway) || has(self.webServer) || has(self.websocketServer) || has(self.mcpServer) || has(self.celeryFlower)",message="spec.networking.gateway requires at least one component with a routable service (webServer, websocketServer, mcpServer, or celeryFlower)"
 // +kubebuilder:validation:XValidation:rule="!has(self.monitoring) || !has(self.monitoring.serviceMonitor) || has(self.webServer)",message="spec.monitoring.serviceMonitor requires spec.webServer to be set (scrapes the web server service)"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && (self.environment == 'Development' || self.environment == 'Staging')) || !has(self.lifecycle) || !has(self.lifecycle.seed) || (has(self.lifecycle.seed.disabled) && self.lifecycle.seed.disabled)",message="lifecycle.seed is only allowed when environment is Development or Staging; seeding performs a destructive DROP DATABASE on the target metastore"
-// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.lifecycle) || !has(self.lifecycle.seed) || !has(self.lifecycle.seed.source) || !has(self.lifecycle.seed.source.password)",message="lifecycle.seed.source.password is only allowed when environment is Development; use lifecycle.seed.source.passwordFrom in Staging"
-// +kubebuilder:validation:XValidation:rule="!has(self.lifecycle) || !has(self.lifecycle.seed) || (has(self.lifecycle.seed.disabled) && self.lifecycle.seed.disabled) || (has(self.metastore) && (has(self.metastore.host) || has(self.metastore.hostFrom)))",message="lifecycle.seed requires structured metastore configuration (host or hostFrom must be set)"
+// +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.lifecycle) || !has(self.lifecycle.seed) || !has(self.lifecycle.seed.source) || !(has(self.lifecycle) && has(self.lifecycle.seed) && has(self.lifecycle.seed.source.connection) && has(self.lifecycle.seed.source.connection.password))",message="lifecycle.seed.source.connection.password is only allowed when environment is Development; use lifecycle.seed.source.connection.passwordFrom in Staging"
+// +kubebuilder:validation:XValidation:rule="!has(self.lifecycle) || !has(self.lifecycle.seed) || (has(self.lifecycle.seed.disabled) && self.lifecycle.seed.disabled) || (has(self.metastore) && has(self.metastore.connection) && (has(self.metastore.connection.host) || has(self.metastore.connection.hostFrom)))",message="lifecycle.seed requires structured metastore configuration (host or hostFrom must be set)"
 // +kubebuilder:validation:XValidation:rule="(has(self.environment) && self.environment == 'Development') || !has(self.previousSecretKey)",message="previousSecretKey is only allowed when environment is Development; use previousSecretKeyFrom in Staging or Production"
 // +kubebuilder:validation:XValidation:rule="!has(self.previousSecretKey) || !has(self.previousSecretKeyFrom)",message="previousSecretKey and previousSecretKeyFrom are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.lifecycle) || !has(self.lifecycle.rotate) || (has(self.lifecycle.rotate.disabled) && self.lifecycle.rotate.disabled) || has(self.previousSecretKey) || has(self.previousSecretKeyFrom)",message="lifecycle.rotate requires previousSecretKey (dev) or previousSecretKeyFrom to be set"
@@ -691,65 +691,20 @@ type SeedTaskSpec struct {
 
 // SeedSourceSpec defines the source database connection for seeding. The
 // source uses the same database type as the target (metastore.type).
-// +kubebuilder:validation:XValidation:rule="has(self.host) != has(self.hostFrom)",message="exactly one of host or hostFrom must be set"
-// +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="has(self.database) != has(self.databaseFrom)",message="exactly one of database or databaseFrom must be set"
-// +kubebuilder:validation:XValidation:rule="has(self.username) != has(self.usernameFrom)",message="exactly one of username or usernameFrom must be set"
-// +kubebuilder:validation:XValidation:rule="has(self.password) || has(self.passwordFrom)",message="one of password or passwordFrom must be set"
-// +kubebuilder:validation:XValidation:rule="!has(self.password) || !has(self.passwordFrom)",message="password and passwordFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="has(self.connection)",message="connection must be set"
+// +kubebuilder:validation:XValidation:rule="has(self.connection) && has(self.connection.hostFrom)",message="hostFrom must be set"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !has(self.connection.host)",message="inline host is not allowed for the seed source; use hostFrom"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.port) && has(self.connection.portFrom))",message="port and portFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="has(self.connection) && (has(self.connection.database) != has(self.connection.databaseFrom))",message="exactly one of database or databaseFrom must be set"
+// +kubebuilder:validation:XValidation:rule="has(self.connection) && (has(self.connection.username) != has(self.connection.usernameFrom))",message="exactly one of username or usernameFrom must be set"
+// +kubebuilder:validation:XValidation:rule="has(self.connection) && (has(self.connection.password) || has(self.connection.passwordFrom))",message="one of password or passwordFrom must be set"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.password) && has(self.connection.passwordFrom))",message="password and passwordFrom are mutually exclusive"
 type SeedSourceSpec struct {
-	// Source database hostname.
-	// Mutually exclusive with hostFrom.
+	// Connection specification for the source database. hostFrom is
+	// required; inline host is not allowed. Port, database, username, and
+	// password each take a literal or their Secret-backed counterpart.
 	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Host string `json:"host,omitempty"`
-
-	// Reference to a Secret key containing the source database hostname.
-	// Mutually exclusive with host.
-	// +optional
-	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
-
-	// Source database port. Defaults to 5432 (PostgreSQL) or 3306 (MySQL) based on metastore.type.
-	// +optional
-	// +kubebuilder:validation:Minimum=1
-	// +kubebuilder:validation:Maximum=65535
-	Port *int32 `json:"port,omitempty"`
-
-	// Reference to a Secret key containing the source database port as a decimal string.
-	// Mutually exclusive with port.
-	// +optional
-	PortFrom *corev1.SecretKeySelector `json:"portFrom,omitempty"`
-
-	// Database name on the source server.
-	// Mutually exclusive with databaseFrom.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Database string `json:"database,omitempty"`
-
-	// Reference to a Secret key containing the source database name.
-	// Mutually exclusive with database.
-	// +optional
-	DatabaseFrom *corev1.SecretKeySelector `json:"databaseFrom,omitempty"`
-
-	// Username for the source database (should have read-only access).
-	// Mutually exclusive with usernameFrom.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Username string `json:"username,omitempty"`
-
-	// Reference to a Secret key containing the source database username.
-	// Mutually exclusive with username.
-	// +optional
-	UsernameFrom *corev1.SecretKeySelector `json:"usernameFrom,omitempty"`
-
-	// Password for the source database (Development mode only). In Staging,
-	// use passwordFrom to reference a Kubernetes Secret.
-	// +optional
-	Password *string `json:"password,omitempty"`
-
-	// PasswordFrom references a Secret containing the source database password.
-	// +optional
-	PasswordFrom *corev1.SecretKeySelector `json:"passwordFrom,omitempty"`
+	Connection *ConnectionSpec `json:"connection,omitempty"`
 }
 
 // --- Networking spec ---

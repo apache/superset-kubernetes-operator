@@ -195,6 +195,22 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "Superset")
 		os.Exit(1)
 	}
+	if err := (&controller.SupersetDatabaseReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorder("supersetdatabase-controller"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "SupersetDatabase")
+		os.Exit(1)
+	}
+	if err := (&controller.SupersetDatasetReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorder("supersetdataset-controller"),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "SupersetDataset")
+		os.Exit(1)
+	}
 	// +kubebuilder:scaffold:builder
 
 	if metricsCertWatcher != nil {
