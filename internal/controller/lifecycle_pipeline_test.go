@@ -294,6 +294,118 @@ func TestLifecyclePipeline_SupervisedSameReleaseWithInitDisabled(t *testing.T) {
 	assert.True(t, res.Complete, "the approved change must not be gated again")
 }
 
+// TestLifecyclePipeline_BlockedDowngradeAfterMigrateCompletesButInitFails
+// covers an upgrade that migrates the database to a newer release but fails
+// in init. LastLifecycleImage only advances when the lifecycle settles, so it
+// still names the old release while the schema already belongs to the new
+// one. Pinning the image back to the old release is then a downgrade of the
+// database, and versionPolicy Block must gate it, comparing against the
+// completed migrate's image rather than LastLifecycleImage.
+func TestLifecyclePipeline_BlockedDowngradeAfterMigrateCompletesButInitFails(t *testing.T) {
+	scheme := testScheme(t)
+	ctx := context.Background()
+	policy := supersetv1alpha1.VersionPolicyBlock
+	maxRetries := int32(1)
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "uid-1",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{
+				VersionPolicy: &policy,
+				Init: &supersetv1alpha1.InitTaskSpec{
+					BaseTaskSpec: supersetv1alpha1.BaseTaskSpec{MaxRetries: &maxRetries},
+				},
+			},
+		},
+	}
+	c := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(superset).
+		WithStatusSubresource(&supersetv1alpha1.Superset{}).
+		Build()
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(100)}
+
+	driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate, taskTypeInit)
+
+	// Upgrade to 6.1.0: migrate succeeds, init fails for good.
+	superset.Spec.Image.Tag = "6.1.0"
+	failed := false
+	for range 20 {
+		res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+		require.NoError(t, err)
+		if res.TerminalFailure {
+			failed = true
+			break
+		}
+		migrateJob, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskTypeMigrate))
+		require.NoError(t, err)
+		if migrateJob != nil && !jobComplete(migrateJob) {
+			markJobSucceeded(t, c, migrateJob)
+		}
+		initJob, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskTypeInit))
+		require.NoError(t, err)
+		if initJob != nil && !jobComplete(initJob) && !jobFailed(initJob) {
+			markJobFailed(t, c, initJob)
+		}
+	}
+	require.True(t, failed, "expected init on 6.1.0 to fail permanently")
+	require.EqualValues(t, "Complete", superset.Status.Lifecycle.Migrate.State)
+	require.Equal(t, "apache/superset:6.1.0", superset.Status.Lifecycle.Migrate.Image)
+	require.EqualValues(t, "Failed", superset.Status.Lifecycle.Init.State)
+	require.Equal(t, "apache/superset:6.0.0", superset.Status.LastLifecycleImage)
+
+	// Pinning back to 6.0.0 downgrades the already-migrated database.
+	superset.Spec.Image.Tag = "6.0.0"
+	res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+	require.NoError(t, err)
+	assert.False(t, res.Complete, "expected the downgrade to wait for approval")
+	assert.EqualValues(t, "AwaitingApproval", superset.Status.Phase)
+	assert.True(t, hasConditionReason(superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete, "DowngradeAwaitingApproval"))
+	require.NotNil(t, superset.Status.Lifecycle.Upgrade)
+	assert.EqualValues(t, "Downgrade", superset.Status.Lifecycle.Upgrade.Direction)
+	assert.Equal(t, "6.1.0", superset.Status.Lifecycle.Upgrade.FromTag)
+	assert.Equal(t, "6.0.0", superset.Status.Lifecycle.Upgrade.ToTag)
+	assert.Equal(t, "apache/superset:6.1.0", superset.Status.Lifecycle.Migrate.Image, "migrate must not run before approval")
+
+	// Approving releases the downgrade. Migrate and init re-run on 6.0.0, and
+	// the downgrade context stays recorded until the lifecycle settles.
+	superset.Annotations = map[string]string{annotationApproveUpgrade: superset.Status.Lifecycle.Upgrade.ApprovalToken}
+	completed := false
+	for range 20 {
+		res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+		require.NoError(t, err)
+		require.False(t, res.TerminalFailure, "unexpected terminal failure: %#v", superset.Status)
+		if res.Complete {
+			completed = true
+			break
+		}
+		require.NotNil(t, superset.Status.Lifecycle.Upgrade, "the downgrade context must be kept while it runs")
+		assert.EqualValues(t, "Downgrade", superset.Status.Lifecycle.Upgrade.Direction)
+		assert.EqualValues(t, "Upgrading", superset.Status.Phase)
+		for _, taskType := range []string{taskTypeMigrate, taskTypeInit} {
+			job, err := getTaskJob(t, c, superset.Namespace, taskJobName(superset.Name, taskType))
+			require.NoError(t, err)
+			if job != nil && !jobComplete(job) && !jobFailed(job) {
+				markJobSucceeded(t, c, job)
+			}
+		}
+	}
+	require.True(t, completed, "expected the approved downgrade to complete; status=%#v", superset.Status)
+	assert.EqualValues(t, "Complete", superset.Status.Lifecycle.Migrate.State)
+	assert.Equal(t, "apache/superset:6.0.0", superset.Status.Lifecycle.Migrate.Image, "migrate re-runs on the older release")
+	assert.EqualValues(t, "Complete", superset.Status.Lifecycle.Init.State)
+	assert.Equal(t, "apache/superset:6.0.0", superset.Status.LastLifecycleImage)
+	assert.Nil(t, superset.Status.Lifecycle.Upgrade, "settling clears the downgrade context")
+	assert.True(t, hasConditionReason(superset.Status.Conditions, supersetv1alpha1.ConditionTypeLifecycleComplete, "LifecycleComplete"))
+
+	// Once the parent clears the approval annotation, the settled downgrade
+	// isn't gated again.
+	delete(superset.Annotations, annotationApproveUpgrade)
+	res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+	require.NoError(t, err)
+	assert.True(t, res.Complete, "the settled downgrade must not be gated again")
+}
+
 // TestLifecyclePipeline_FailedMigrateReRunsOnSameReleaseVariant covers a
 // migrate that failed permanently on one build of a release, such as a lean
 // image without database drivers. Switching to another build of the same

@@ -168,9 +168,15 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	}
 	currentImage := resolveLifecycleImage(&superset.Spec.Image, imageOverride)
 	lastImage := superset.Status.LastLifecycleImage
+	// A completed migrate can leave the database on a newer release than
+	// LastLifecycleImage, for example when init failed after it. Compare
+	// against the migrated release so pinning back counts as a downgrade.
+	if m := superset.Status.Lifecycle.Migrate; lastImage != "" && m != nil &&
+		m.State == supersetv1alpha1.TaskStateComplete && m.Image != "" &&
+		!sameSchemaRelease(m.Image, lastImage) && !sameSchemaRelease(m.Image, currentImage) {
+		lastImage = m.Image
+	}
 	imageChanged := lastImage == "" || currentImage != lastImage
-	upgradeInProgress := lastImage != "" && currentImage != lastImage
-	parentLifecyclePhase := lifecycleParentPhase(upgradeInProgress)
 
 	// Apply the version policy and supervised upgrade approval. A gated change
 	// waits for the approval annotation, whose update re-triggers reconcile;
@@ -178,6 +184,12 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	if r.checkUpgradeGates(ctx, superset, imageChanged, lastImage, currentImage) {
 		return lifecycleResult{}, nil
 	}
+
+	// A recorded upgrade context also marks an approved change that is still
+	// running, such as a downgrade back to LastLifecycleImage.
+	upgradeInProgress := lastImage != "" &&
+		(currentImage != lastImage || superset.Status.Lifecycle.Upgrade != nil)
+	parentLifecyclePhase := lifecycleParentPhase(upgradeInProgress)
 
 	// Determine which tasks are enabled and prune orphans for disabled ones.
 	enabledTasks := r.enabledTaskTypes(superset)
@@ -466,7 +478,10 @@ func (r *SupersetReconciler) checkUpgradeGates(
 		// before it ran. Drop it: otherwise status keeps reporting the
 		// abandoned change, and retrying that change later would match it and
 		// skip the policy's event.
-		if upgrade := superset.Status.Lifecycle.Upgrade; upgrade != nil {
+		// The exception is a context whose target is the current image: an
+		// approved change still running, such as a downgrade after a completed
+		// migrate. Keep it until the lifecycle settles.
+		if upgrade := superset.Status.Lifecycle.Upgrade; upgrade != nil && upgrade.ToTag != tagFromImageRef(currentImage) {
 			log.Info("Image change reverted before it ran, clearing upgrade context",
 				"name", superset.Name, "from", upgrade.FromTag, "to", upgrade.ToTag)
 			superset.Status.Lifecycle.Upgrade = nil
@@ -566,6 +581,12 @@ func upgradeContextMatches(
 		upgrade.ApprovalToken == approvalToken
 }
 
+// sameSchemaRelease reports whether two images migrate the database to the
+// same schema: identical refs, or builds of the same Superset release.
+func sameSchemaRelease(imageA, imageB string) bool {
+	return imageA == imageB || sameRelease(imageA, imageB)
+}
+
 func upgradeApprovalToken(fromImage, toImage string) string {
 	return computeChecksum(struct {
 		FromImage string `json:"fromImage"`
@@ -644,6 +665,7 @@ func (r *SupersetReconciler) reconcileLifecycleTask(
 		if err := r.deleteTaskJobs(ctx, superset, taskName); err != nil {
 			return lifecycleResult{}, fmt.Errorf("deleting stale task jobs for %s: %w", taskName, err)
 		}
+		delete(superset.Status.Lifecycle.LastCompletedChecksums, taskType)
 		resetTaskStatusForRun(taskRef, taskChecksum, taskRef.MaxRetries)
 		return lifecycleWait(), nil
 	}
