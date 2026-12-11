@@ -22,6 +22,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -885,6 +889,40 @@ func TestBuildBackupCommand(t *testing.T) {
 	for _, want := range []string{"run mysqldump mysqldump", "--single-transaction", "--no-tablespaces", "-- Dump completed", `SUM_COMMITTED=$(sha256sum "$OUT"`, `mv "$BASE.json.partial" "$BASE.json"`} {
 		assert.Contains(t, mysql, want)
 	}
+}
+
+func TestBackupScriptPruneKeepsFreshBackupDespiteClockSkew(t *testing.T) {
+	dir := t.TempDir()
+	write := func(stamp, uid string) string {
+		base := filepath.Join(dir, "sup_"+stamp+"_v1")
+		require.NoError(t, os.WriteFile(base+".dump", []byte("x"), 0o600))
+		require.NoError(t, os.WriteFile(base+".json", []byte(`{"superset":{"uid":"`+uid+`"}}`), 0o600))
+		return base
+	}
+	write("20260101T000000Z", "u1")
+	write("20260102T000000Z", "u1")
+	write("20270101T000000Z", "u1")
+	write("20270102T000000Z", "other")
+	fresh := write("20260103T000000Z", "u1")
+
+	sh := exec.Command("/bin/sh", "-c", "set -eu\n"+backupScriptPrune)
+	sh.Env = append(os.Environ(),
+		"DIR="+dir, "NAME=sup", "BASE="+fresh,
+		"SUPERSET_OPERATOR__BACKUP_KEEP_LAST=1", "SUPERSET_OPERATOR__BACKUP_UID=u1")
+	out, err := sh.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	left := make([]string, 0, len(entries))
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	slices.Sort(left)
+	assert.Equal(t, []string{
+		"sup_20260103T000000Z_v1.dump", "sup_20260103T000000Z_v1.json",
+		"sup_20270102T000000Z_v1.dump", "sup_20270102T000000Z_v1.json",
+	}, left, "keepLast 1 keeps the fresh backup over a newer-named one; other instances are untouched")
 }
 
 func TestSanitizeBackupLabel(t *testing.T) {

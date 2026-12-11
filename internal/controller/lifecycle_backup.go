@@ -123,9 +123,16 @@ printf '{"version":1,"file":"%s","format":"%s","sizeBytes":%s,"sha256":"%s","ale
   "$FILE" "$FORMAT" "$SIZE" "$SUM" "$REV" "$SERVER_VERSION" "$CLIENT_VERSION" "$VERIFY" "$CREATED" \
   "$SUPERSET_OPERATOR__BACKUP_METADATA" >"$BASE.json.partial"
 mv "$BASE.json.partial" "$BASE.json"
-if [ -n "${SUPERSET_OPERATOR__BACKUP_KEEP_LAST:-}" ]; then
-  KEPT=0
+` + backupScriptPrune + `
+printf '{"file":"%s","sizeBytes":%s,"sha256":"%s","alembicRevision":"%s","createdAt":"%s"}' \
+  "$FILE" "$SIZE" "$SUM" "$REV" "$CREATED" 2>/dev/null >/dev/termination-log || true
+echo "Backup written: $OUT ($SIZE bytes, sha256 $SUM, verified by $VERIFY)"`
+
+// The fresh backup counts as kept first: file names carry the pod clock, which can skew.
+const backupScriptPrune = `if [ -n "${SUPERSET_OPERATOR__BACKUP_KEEP_LAST:-}" ]; then
+  KEPT=1
   for M in $(ls -1 "$DIR/$NAME"_*.json 2>/dev/null | sort -r); do
+    [ "$M" != "$BASE.json" ] || continue
     grep -q "\"uid\":\"$SUPERSET_OPERATOR__BACKUP_UID\"" "$M" || continue
     KEPT=$((KEPT + 1))
     [ "$KEPT" -gt "$SUPERSET_OPERATOR__BACKUP_KEEP_LAST" ] || continue
@@ -133,10 +140,7 @@ if [ -n "${SUPERSET_OPERATOR__BACKUP_KEEP_LAST:-}" ]; then
     rm -f -- "$M" "$B.dump" "$B.sql"
     echo "Pruned old backup $B"
   done
-fi
-printf '{"file":"%s","sizeBytes":%s,"sha256":"%s","alembicRevision":"%s","createdAt":"%s"}' \
-  "$FILE" "$SIZE" "$SUM" "$REV" "$CREATED" 2>/dev/null >/dev/termination-log || true
-echo "Backup written: $OUT ($SIZE bytes, sha256 $SUM, verified by $VERIFY)"`
+fi`
 
 // Postgres: custom format (compressed, selectively restorable with
 // pg_restore). pg_dump refuses to dump a server newer than its own major
