@@ -41210,6 +41210,8 @@ spec:
                         - Same
                         - Unknown
                         type: string
+                      fromImage:
+                        type: string
                       fromTag:
                         type: string
                       startedAt:

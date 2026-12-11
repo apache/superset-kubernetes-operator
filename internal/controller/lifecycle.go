@@ -167,15 +167,7 @@ func (r *SupersetReconciler) reconcileLifecycle(
 		imageOverride = superset.Spec.Lifecycle.Image
 	}
 	currentImage := resolveLifecycleImage(&superset.Spec.Image, imageOverride)
-	lastImage := superset.Status.LastLifecycleImage
-	// A completed migrate can leave the database on a newer release than
-	// LastLifecycleImage, for example when init failed after it. Compare
-	// against the migrated release so pinning back counts as a downgrade.
-	if m := superset.Status.Lifecycle.Migrate; lastImage != "" && m != nil &&
-		m.State == supersetv1alpha1.TaskStateComplete && m.Image != "" &&
-		!sameSchemaRelease(m.Image, lastImage) && !sameSchemaRelease(m.Image, currentImage) {
-		lastImage = m.Image
-	}
+	lastImage := upgradeBaseImage(superset, currentImage)
 	imageChanged := lastImage == "" || currentImage != lastImage
 
 	// Apply the version policy and supervised upgrade approval. A gated change
@@ -504,14 +496,17 @@ func (r *SupersetReconciler) checkUpgradeGates(
 		superset.Status.Lifecycle.Upgrade = &supersetv1alpha1.UpgradeContext{
 			FromTag:       oldTag,
 			ToTag:         newTag,
+			FromImage:     lastImage,
 			ApprovalToken: approvalToken,
 			StartedAt:     nowPtr(),
 		}
 		r.recordVersionPolicyEvent(superset, policy, direction, lastImage, currentImage)
 	}
-	// Set on every pass so a context recorded before Direction existed is
-	// filled in too.
+	// Set on every pass so a context recorded before these fields existed is
+	// filled in too. A matching context has the same approval token, so its
+	// from image is lastImage already.
 	superset.Status.Lifecycle.Upgrade.Direction = direction
+	superset.Status.Lifecycle.Upgrade.FromImage = lastImage
 
 	blockDowngrade := policy == supersetv1alpha1.VersionPolicyBlock &&
 		direction == supersetv1alpha1.UpgradeDirectionDowngrade
@@ -579,6 +574,36 @@ func upgradeContextMatches(
 		upgrade.FromTag == fromTag &&
 		upgrade.ToTag == toTag &&
 		upgrade.ApprovalToken == approvalToken
+}
+
+// upgradeBaseImage returns the image a lifecycle image change is compared
+// from. That is LastLifecycleImage, the image the lifecycle last settled on,
+// with two exceptions:
+//
+//   - A change already recorded in status.lifecycle.upgrade for the current
+//     image keeps the image it was first compared from until it settles.
+//     Running the change resets migrate, which would end the exception below,
+//     change the approval token and gate the approved change a second time
+//     with its components already drained.
+//   - A completed migrate on a release other than both LastLifecycleImage and
+//     the current image, for example when init failed after it, left the
+//     database on that release. Comparing against it makes pinning back a
+//     downgrade.
+func upgradeBaseImage(superset *supersetv1alpha1.Superset, currentImage string) string {
+	lastImage := superset.Status.LastLifecycleImage
+	lifecycle := superset.Status.Lifecycle
+	if lastImage == "" || lifecycle == nil {
+		return lastImage
+	}
+	if upgrade := lifecycle.Upgrade; upgrade != nil && upgrade.FromImage != "" &&
+		upgrade.ApprovalToken == upgradeApprovalToken(upgrade.FromImage, currentImage) {
+		return upgrade.FromImage
+	}
+	if m := lifecycle.Migrate; m != nil && m.State == supersetv1alpha1.TaskStateComplete && m.Image != "" &&
+		!sameSchemaRelease(m.Image, lastImage) && !sameSchemaRelease(m.Image, currentImage) {
+		return m.Image
+	}
+	return lastImage
 }
 
 // sameSchemaRelease reports whether two images migrate the database to the
