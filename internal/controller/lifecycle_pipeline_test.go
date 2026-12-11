@@ -249,6 +249,51 @@ func TestLifecyclePipeline_ImageChangeReRunsMigrateOnlyForNewRelease(t *testing.
 	})
 }
 
+// TestLifecyclePipeline_SupervisedSameReleaseWithInitDisabled checks that a
+// same-release image change with init disabled needs approval once, completes
+// without re-running migrate, and isn't gated again on the next reconcile.
+func TestLifecyclePipeline_SupervisedSameReleaseWithInitDisabled(t *testing.T) {
+	scheme := testScheme(t)
+	ctx := context.Background()
+	mode := supersetv1alpha1.UpgradeModeSupervised
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "uid-1",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
+			Lifecycle: &supersetv1alpha1.LifecycleSpec{
+				UpgradeMode: &mode,
+				Init:        &supersetv1alpha1.InitTaskSpec{Disabled: new(true)},
+			},
+		},
+	}
+	c := fake.NewClientBuilder().
+		WithScheme(scheme).
+		WithObjects(superset).
+		WithStatusSubresource(&supersetv1alpha1.Superset{}).
+		Build()
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(100)}
+
+	driveLifecycleToCompletion(t, r, c, superset, taskTypeMigrate)
+	migrateChecksum := superset.Status.Lifecycle.LastCompletedChecksums[taskTypeMigrate]
+
+	superset.Spec.Image.Tag = "6.0.0-py312"
+	res, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+	require.NoError(t, err)
+	require.False(t, res.Complete)
+	require.EqualValues(t, "AwaitingApproval", superset.Status.Phase)
+
+	superset.Annotations = map[string]string{annotationApproveUpgrade: superset.Status.Lifecycle.Upgrade.ApprovalToken}
+	res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+	require.NoError(t, err)
+	require.True(t, res.Complete)
+	assert.Equal(t, migrateChecksum, superset.Status.Lifecycle.LastCompletedChecksums[taskTypeMigrate], "migrate must not re-run")
+
+	delete(superset.Annotations, annotationApproveUpgrade)
+	res, err = r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa")
+	require.NoError(t, err)
+	assert.True(t, res.Complete, "the approved change must not be gated again")
+}
+
 // TestLifecyclePipeline_FailedMigrateReRunsOnSameReleaseVariant covers a
 // migrate that failed permanently on one build of a release, such as a lean
 // image without database drivers. Switching to another build of the same

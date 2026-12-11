@@ -199,6 +199,9 @@ func (r *SupersetReconciler) reconcileLifecycle(
 	// skip drain and pipeline entirely. This prevents unnecessary component
 	// disruption on steady-state reconciles.
 	if r.allTasksStillComplete(superset, configChecksum) {
+		if upgradeInProgress {
+			r.settleLifecycle(superset, currentImage, "LifecycleComplete", "Lifecycle tasks completed successfully")
+		}
 		if superset.Status.Lifecycle.Phase != supersetv1alpha1.LifecyclePhaseRestoring {
 			superset.Status.Lifecycle.Phase = supersetv1alpha1.LifecyclePhaseComplete
 		}
