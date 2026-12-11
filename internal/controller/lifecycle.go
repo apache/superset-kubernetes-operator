@@ -477,7 +477,7 @@ func (r *SupersetReconciler) checkUpgradeGates(
 				superset.Status.Lifecycle.Upgrade.FromTag,
 				superset.Status.Lifecycle.Upgrade.ToTag,
 				superset.Name, annotationApproveUpgrade, approvalToken)
-			if !hasLifecycleConditionReason(superset, "AwaitingApproval") {
+			if !contextMatches || !hasLifecycleConditionReason(superset, "AwaitingApproval") {
 				log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag)
 				r.Recorder.Eventf(superset, nil, corev1.EventTypeNormal, "AwaitingApproval", "Lifecycle", "%s", message)
 			} else {

@@ -138,7 +138,7 @@ kubectl annotate superset my-superset \
   superset.apache.org/approve-upgrade="${TOKEN}" --overwrite
 ```
 
-The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. You can monitor the upgrade status with:
+The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes, the operator emits a new `AwaitingApproval` Event with the new token, and the new transition must be approved separately. You can monitor the upgrade status with:
 
 ```bash
 kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
