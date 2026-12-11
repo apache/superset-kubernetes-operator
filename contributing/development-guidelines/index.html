@@ -1145,6 +1145,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#linting" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Linting
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#documentation-style" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1457,7 +1468,7 @@ under the License.
 <ul>
 <li><strong>Single public CRD</strong>: <code>Superset</code> resolves shared spec (top-level + per-component) into parent-owned Kubernetes resources</li>
 <li><strong>6 deployment components + lifecycle tasks</strong>: web server, Celery worker, Celery beat, Flower, websocket, MCP, and task Jobs for seed/migrate/rotate/init</li>
-<li><strong>Pure Go packages</strong> (no controller-runtime dependency): <code>internal/resolution/</code> (spec flattening), <code>internal/config/</code> (Python rendering), <code>internal/common/</code> (shared types), <code>internal/schedule/</code> (cron tick computation)</li>
+<li><strong>Pure Go packages</strong> (no controller-runtime dependency and no logging, enforced by <a href="#linting">lint</a>): <code>api/v1alpha1/</code> (CRD types), <code>internal/resolution/</code> (spec flattening), <code>internal/config/</code> (Python rendering), <code>internal/common/</code> (shared types), <code>internal/schedule/</code> (cron tick computation)</li>
 <li><strong>Parent resolves and executes</strong>: All layering, lifecycle orchestration, resource reconciliation, and status projection live in the parent controller</li>
 </ul>
 <h3 id="top-level-defaults-and-per-component-overrides">Top-level defaults and per-component overrides<a class="headerlink" href="#top-level-defaults-and-per-component-overrides" title="Permanent link">&para;</a></h3>
@@ -1707,6 +1718,11 @@ under the License.
 </ul>
 <p>The bar: every new "remember to also update X when Y changes" instruction is a bug in the tooling. Fix the tooling instead.</p>
 <hr />
+<h2 id="linting">Linting<a class="headerlink" href="#linting" title="Permanent link">&para;</a></h2>
+<p><code>make lint</code> must pass before you open a PR, and CI runs the same linters. Run <code>make hooks</code> once to have the Go and Markdown linters run on every commit; see <a href="/superset-kubernetes-operator/contributing/development-setup/#pre-commit-hooks">Pre-Commit Hooks</a>.</p>
+<p>Prefer a deterministic lint rule to written guidance whenever a tool can check the convention. A rule lives in the linter's configuration (<code>.golangci.yml</code> for Go), not in this guide: when a guideline can be checked mechanically, enforce it there and delete the prose.</p>
+<p>Every rule must fail with an actionable message that states what is wrong and what to do instead (the replacement to use, or where the code belongs), not only that something is not allowed. Write the message as <code>&lt;what is wrong&gt;; &lt;what to do instead&gt;</code> so the author can fix the failure without reading this guide.</p>
+<hr />
 <h2 id="documentation-style">Documentation Style<a class="headerlink" href="#documentation-style" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>README</strong> is a landing page: project description, philosophy, quick start, link to docs. Keep it welcoming and free of jargon. Don't reference specific knobs, internal config names, or implementation details that might intimidate newcomers.</li>
@@ -1727,6 +1743,7 @@ under the License.
 <li><strong>Set OwnerReferences</strong> via <code>controllerutil.SetControllerReference</code></li>
 <li><strong>Record events</strong> via <code>r.Recorder.Eventf()</code> for errors and state changes</li>
 <li><strong>Add Go doc comments</strong> to all exported types — they become CRD descriptions</li>
+<li><strong>Express validation as <a href="https://kubernetes.io/docs/reference/using-api/cel/">CEL</a></strong> (<code>x-kubernetes-validations</code>) on CRD types. The operator ships no admission webhooks; see <a href="/superset-kubernetes-operator/reference/security/#crd-validation">CRD Validation</a>.</li>
 <li><strong>Run <code>make manifests generate</code></strong> after any change to <code>api/v1alpha1/</code></li>
 <li><strong>Write unit tests first</strong> — every new feature should have tests before integration</li>
 <li><strong>Test with fake client</strong> — only use envtest when you genuinely need a real API server</li>
@@ -1743,7 +1760,6 @@ under the License.
 <li><strong>Don't use <code>bool</code> with <code>omitempty</code></strong> — use <code>*bool</code> to distinguish false from unset</li>
 <li><strong>Don't write integration tests for unit-testable logic</strong> — use fake client</li>
 <li><strong>Don't put secret values in ConfigMaps</strong> — in prod mode, secrets are mounted via env vars from Kubernetes Secrets</li>
-<li><strong>Don't use admission webhooks for validation</strong> — use <a href="https://kubernetes.io/docs/reference/using-api/cel/">CEL</a> (<code>x-kubernetes-validations</code>) on CRD types instead. Webhooks add operational complexity (cert-manager dependency, TLS setup) and are not installed by default. All validation rules should be expressed as CEL where feasible.</li>
 <li><strong>Cross-reference security docs</strong> — any change that affects trust boundaries, secret handling, RBAC, CRD validation, or the operator's attack surface must be reflected in <a href="/superset-kubernetes-operator/reference/security/"><code>docs/reference/security.md</code></a>. Review the threat model, design decisions, and in-scope/out-of-scope sections to ensure they stay accurate.</li>
 </ul>
 <h2 id="how-to-add-a-new-field">How to Add a New Field<a class="headerlink" href="#how-to-add-a-new-field" title="Permanent link">&para;</a></h2>
@@ -1962,7 +1978,6 @@ under the License.
 <ul>
 <li>Structured keys are <strong>camelCase</strong>: <code>name</code>, <code>namespace</code>, <code>component</code>, <code>task</code>, <code>image</code>, <code>from</code>, <code>to</code>, <code>operation</code>, <code>reason</code>, <code>phase</code>. Reuse these; don't invent synonyms.</li>
 <li>Never log secret values or rendered config bodies. Log sizes, counts, or checksums instead (e.g. <code>configBytes</code>, <code>envVars</code>, <code>checksum</code>).</li>
-<li>Pure packages (<code>internal/resolution/</code>, <code>internal/config/</code>, <code>internal/common/</code>, <code>internal/schedule/</code>) do <strong>zero</strong> logging by design — they have no controller-runtime dependency and return errors only. Keep it that way.</li>
 </ul>
 <h3 id="enabling-verbose-logs-when-debugging">Enabling verbose logs when debugging<a class="headerlink" href="#enabling-verbose-logs-when-debugging" title="Permanent link">&para;</a></h3>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>make<span class="w"> </span>run<span class="w"> </span><span class="nv">ARGS</span><span class="o">=</span><span class="s2">"--zap-log-level=debug"</span><span class="w">   </span><span class="c1"># V(1)</span>
