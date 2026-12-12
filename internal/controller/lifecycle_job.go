@@ -141,7 +141,7 @@ func (r *SupersetReconciler) reconcileLifecycleTaskJob(
 
 		if jobComplete(existingJob) {
 			log.Info("Lifecycle task completed", "task", taskType)
-			return r.recordTaskCompletion(superset, existingJob, taskChecksum, taskRef), nil
+			return r.recordTaskCompletion(superset, existingJob, taskType, taskChecksum, taskRef), nil
 		}
 
 		if jobFailed(existingJob) {
@@ -236,6 +236,7 @@ func (r *SupersetReconciler) reconcileLifecycleTaskJob(
 func (r *SupersetReconciler) recordTaskCompletion(
 	superset *supersetv1alpha1.Superset,
 	existingJob *batchv1.Job,
+	taskType string,
 	taskChecksum string,
 	taskRef *supersetv1alpha1.TaskRefStatus,
 ) lifecycleResult {
@@ -252,6 +253,8 @@ func (r *SupersetReconciler) recordTaskCompletion(
 	taskRef.CompletedChecksum = taskChecksum
 	setCondition(&taskRef.Conditions, supersetv1alpha1.ConditionTypeTaskComplete,
 		metav1.ConditionTrue, "TaskComplete", "Task completed successfully", superset.Generation)
+	r.Recorder.Eventf(superset, nil, corev1.EventTypeNormal, "TaskCompleted", "Lifecycle",
+		"Completed %s task job: %s", taskType, existingJob.Name)
 	return lifecycleCheckpoint()
 }
 

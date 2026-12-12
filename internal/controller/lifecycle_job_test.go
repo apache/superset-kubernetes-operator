@@ -56,7 +56,8 @@ func TestReconcileLifecycleTaskJob_CheckpointsCompletionBeforeRetention(t *testi
 		WithScheme(scheme).
 		WithObjects(superset, job).
 		Build()
-	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(10)}
+	recorder := events.NewFakeRecorder(10)
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: recorder}
 
 	taskRef := &supersetv1alpha1.TaskRefStatus{MaxRetries: 3, Image: "apache/superset:latest"}
 	flatSpec := &supersetv1alpha1.FlatComponentSpec{
@@ -73,6 +74,8 @@ func TestReconcileLifecycleTaskJob_CheckpointsCompletionBeforeRetention(t *testi
 	if taskRef.State != "Complete" || taskRef.CompletedChecksum != taskChecksum {
 		t.Fatalf("expected completed status with checksum, got state=%q checksum=%q", taskRef.State, taskRef.CompletedChecksum)
 	}
+	assertNextEventContains(t, recorder, "Normal TaskCompleted Completed Migrate task job: test-migrate")
+	assertNoEvents(t, recorder)
 	if err := c.Get(ctx, types.NamespacedName{Name: job.Name, Namespace: job.Namespace}, &batchv1.Job{}); err != nil {
 		t.Fatalf("completed job should remain until status persistence cleanup: %v", err)
 	}
