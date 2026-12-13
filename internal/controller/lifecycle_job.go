@@ -249,7 +249,7 @@ func (r *SupersetReconciler) completeTaskJob(
 	taskChecksum string,
 	taskRef *supersetv1alpha1.TaskRefStatus,
 ) (lifecycleResult, error) {
-	result := r.recordTaskCompletion(superset, existingJob, taskChecksum, taskRef)
+	result := r.recordTaskCompletion(superset, existingJob, taskType, taskChecksum, taskRef)
 	if desc := lifecycleTaskDescriptorByType(taskType); desc != nil && desc.OnJobComplete != nil {
 		if err := desc.OnJobComplete(ctx, r, superset, existingJob, taskRef); err != nil {
 			return lifecycleResult{}, fmt.Errorf("recording %s task result: %w", taskType, err)
@@ -264,6 +264,7 @@ func (r *SupersetReconciler) completeTaskJob(
 func (r *SupersetReconciler) recordTaskCompletion(
 	superset *supersetv1alpha1.Superset,
 	existingJob *batchv1.Job,
+	taskType string,
 	taskChecksum string,
 	taskRef *supersetv1alpha1.TaskRefStatus,
 ) lifecycleResult {
@@ -280,6 +281,8 @@ func (r *SupersetReconciler) recordTaskCompletion(
 	taskRef.CompletedChecksum = taskChecksum
 	setCondition(&taskRef.Conditions, supersetv1alpha1.ConditionTypeTaskComplete,
 		metav1.ConditionTrue, "TaskComplete", "Task completed successfully", superset.Generation)
+	r.Recorder.Eventf(superset, nil, corev1.EventTypeNormal, "TaskCompleted", "Lifecycle",
+		"Completed %s task job: %s", taskType, existingJob.Name)
 	return lifecycleCheckpoint()
 }
 

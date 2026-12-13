@@ -135,6 +135,11 @@ ERRORS="$(cat rat-results.txt | grep -e "??")"
 if test ! -z "$ERRORS"; then
     echo >&2 "Could not find Apache license headers in the following files:"
     echo >&2 "$ERRORS"
+    echo >&2
+    echo >&2 "Add the Apache license header to each file above, using the comment form for its file type."
+    echo >&2 "For Go files, copy the header from hack/boilerplate.go.txt ('make generate' adds it only to generated files);"
+    echo >&2 "other types are covered in docs/contributing/development-guidelines.md#license-headers."
+    echo >&2 "If a file cannot carry a header (generated or binary), add its name to .rat-excludes instead."
     exit 1
 else
     echo -e "RAT checks passed."
