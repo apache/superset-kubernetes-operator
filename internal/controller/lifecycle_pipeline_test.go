@@ -60,18 +60,24 @@ func TestLifecyclePipeline_FullSuccess(t *testing.T) {
 			},
 			PreviousSecretKey: &previousSecretKey,
 			Metastore: &supersetv1alpha1.MetastoreSpec{
-				Connection: &supersetv1alpha1.ConnectionSpec{Host: &metastoreHost, Database: &metastoreDB, Username: &metastoreUser, PasswordFrom: &corev1.SecretKeySelector{
+				Host:     &metastoreHost,
+				Database: &metastoreDB,
+				Username: &metastoreUser,
+				PasswordFrom: &corev1.SecretKeySelector{
 					Name: "db-secret",
 					Key:  "password",
-				}},
+				},
 			},
 			Lifecycle: &supersetv1alpha1.LifecycleSpec{
 				Seed: &supersetv1alpha1.SeedTaskSpec{
 					Source: supersetv1alpha1.SeedSourceSpec{
-						Connection: &supersetv1alpha1.ConnectionSpec{HostFrom: secretRef("seed-src", "host"), Database: new("superset_prod"), Username: new("reader"), PasswordFrom: &corev1.SecretKeySelector{
+						Host:     "pg-prod.svc",
+						Database: "superset_prod",
+						Username: "reader",
+						PasswordFrom: &corev1.SecretKeySelector{
 							Name: "src-secret",
 							Key:  "password",
-						}},
+						},
 					},
 				},
 				Migrate: &supersetv1alpha1.MigrateTaskSpec{},

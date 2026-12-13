@@ -166,12 +166,11 @@ spec:
   environment: Development
   metastore:
     type: PostgreSQL
-    connection:
-      host: db.example.com
-      port: 5432
-      database: superset
-      username: superset
-      password: secret
+    host: db.example.com
+    port: 5432
+    database: superset
+    username: superset
+    password: secret
 ```
 
 ```yaml
@@ -179,22 +178,21 @@ spec:
 spec:
   metastore:
     type: PostgreSQL
-    connection:
-      hostFrom:
-        name: db-connection
-        key: host
-      portFrom:
-        name: db-connection
-        key: port
-      databaseFrom:
-        name: db-connection
-        key: dbname
-      usernameFrom:
-        name: db-connection
-        key: user
-      passwordFrom:
-        name: db-credentials
-        key: password
+    hostFrom:
+      name: db-connection
+      key: host
+    portFrom:
+      name: db-connection
+      key: port
+    databaseFrom:
+      name: db-connection
+      key: dbname
+    usernameFrom:
+      name: db-connection
+      key: user
+    passwordFrom:
+      name: db-credentials
+      key: password
 ```
 
 Each literal and its `From` counterpart are mutually exclusive. `portFrom` must reference a decimal port string. When neither `port` nor `portFrom` is set, the port defaults to 5432 for PostgreSQL or 3306 for MySQL. Secret values are resolved by the kubelet and never enter the generated ConfigMap.
@@ -210,13 +208,12 @@ spec:
   metastore:
     type: MySQL
     driver: pymysql
-    connection:
-      host: mysql.example.com
-      database: superset
-      username: superset
-      passwordFrom:
-        name: db-credentials
-        key: password
+    host: mysql.example.com
+    database: superset
+    username: superset
+    passwordFrom:
+      name: db-credentials
+      key: password
 ```
 
 ### Auto-creating the database
@@ -227,13 +224,12 @@ Setting `metastore.createDatabase: true` instructs the operator to attach a one-
 spec:
   metastore:
     type: PostgreSQL
-    connection:
-      host: db.example.com
-      database: superset
-      username: superset
-      passwordFrom:
-        name: db-credentials
-        key: password
+    host: db.example.com
+    database: superset
+    username: superset
+    passwordFrom:
+      name: db-credentials
+      key: password
     createDatabase: true
 ```
 
@@ -247,14 +243,13 @@ Requirements and caveats:
 
 ## Valkey
 
-The `valkey` field configures Valkey (or Redis) as the cache backend, Celery message broker, and SQL Lab results backend. Setting `valkey.connection.host` or `valkey.connection.hostFrom` auto-generates all cache, Celery, and results backend configuration with sensible defaults:
+The `valkey` field configures Valkey (or Redis) as the cache backend, Celery message broker, and SQL Lab results backend. Setting `valkey.host` or `valkey.hostFrom` auto-generates all cache, Celery, and results backend configuration with sensible defaults:
 
 ```yaml
 # Minimal: one field configures everything
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
 ```
 
 This generates a `superset_config.py` with `CACHE_CONFIG`, `DATA_CACHE_CONFIG`, `FILTER_STATE_CACHE_CONFIG`, `EXPLORE_FORM_DATA_CACHE_CONFIG`, `THUMBNAIL_CACHE_CONFIG`, `DISTRIBUTED_COORDINATION_CONFIG`, a connectivity-only `CeleryConfig`, and `RESULTS_BACKEND` — each cache section backed by a separate Valkey database for isolation (Celery broker and result backend share database 0 by default). Celery application behavior such as imports, task routes, and beat schedules remains explicit Python config.
@@ -282,12 +277,11 @@ Each section can be individually tuned or disabled:
 ```yaml
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
-      port: 6380
-      passwordFrom:
-        name: valkey-credentials
-        key: password
+    host: valkey.default.svc
+    port: 6380
+    passwordFrom:
+      name: valkey-credentials
+      key: password
     cache:
       defaultTimeout: 600
     dataCache:
@@ -308,19 +302,18 @@ Managed Valkey or Redis services can supply every connection field through Secre
 ```yaml
 spec:
   valkey:
-    connection:
-      hostFrom:
-        name: valkey-connection
-        key: endpoint
-      portFrom:
-        name: valkey-connection
-        key: port
-      usernameFrom:
-        name: valkey-connection
-        key: username
-      passwordFrom:
-        name: valkey-connection
-        key: password
+    hostFrom:
+      name: valkey-connection
+      key: endpoint
+    portFrom:
+      name: valkey-connection
+      key: port
+    usernameFrom:
+      name: valkey-connection
+      key: username
+    passwordFrom:
+      name: valkey-connection
+      key: password
 ```
 
 Each literal and its `From` counterpart are mutually exclusive. `portFrom` must reference a decimal port string. When neither `port` nor `portFrom` is set, the runtime default is `6379`. Secret values are resolved by the kubelet and never enter the generated ConfigMap.
@@ -334,11 +327,10 @@ Enable SSL by setting the `ssl` field. For simple SSL (encrypted connection, no 
 ```yaml
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
-      passwordFrom:
-        name: valkey-credentials
-        key: password
+    host: valkey.default.svc
+    passwordFrom:
+      name: valkey-credentials
+      key: password
     ssl:
       certRequired: required   # "required" (default), "optional", or "none"
       keyFile: /mnt/tls/client.key.pem
@@ -361,8 +353,7 @@ spec:
           mountPath: /mnt/tls
           readOnly: true
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
     ssl:
       keyFile: /mnt/tls/tls.key
       certFile: /mnt/tls/tls.crt
@@ -551,8 +542,7 @@ Enable Celery workers for background tasks (caching, scheduled reports, long-run
 # With Valkey: connectivity is rendered from the CRD.
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
   celeryWorker: {}
   celeryBeat: {}
 ```
@@ -574,8 +564,7 @@ Because assigning `CELERY_CONFIG` replaces Superset's own Celery config class, p
 ```yaml
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
   celeryWorker:
     celery:
       prefetchMultiplier: 1
@@ -639,8 +628,7 @@ The operator-rendered `CeleryConfig` is a regular Python class. Extend it from `
 ```yaml
 spec:
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
   celeryWorker: {}
   celeryBeat: {}
   config: |
@@ -969,7 +957,7 @@ metadata:
 spec:
   secretTargetRef:
     - parameter: password
-      name: superset-valkey  # same Secret and key as valkey.connection.passwordFrom
+      name: superset-valkey  # same Secret and key as valkey.passwordFrom
       key: password
 ---
 apiVersion: keda.sh/v1alpha1
@@ -984,7 +972,7 @@ spec:
   triggers:
     - type: redis
       metadata:
-        address: valkey.example.com:6379  # valkey.connection.host and valkey.connection.port
+        address: valkey.example.com:6379  # valkey.host and valkey.port
         databaseIndex: "0"                # valkey.celeryBroker.database
         enableTLS: "true"                 # only when valkey.ssl is set
         listName: celery                  # default Celery queue
@@ -1316,11 +1304,10 @@ spec:
       name: superset-db
       key: uri
   valkey:
-    connection:
-      host: valkey.default.svc
-      passwordFrom:
-        name: valkey-credentials
-        key: password
+    host: valkey.default.svc
+    passwordFrom:
+      name: valkey-credentials
+      key: password
 ```
 
 ### CloudNativePG

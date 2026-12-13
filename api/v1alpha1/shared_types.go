@@ -134,10 +134,16 @@ const (
 // Either a URI (passthrough) or structured fields (host, database, etc.) can be used.
 // They are mutually exclusive.
 // +kubebuilder:validation:XValidation:rule="!(has(self.uri) && has(self.uriFrom))",message="uri and uriFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.uri) && ((has(self.connection) && (has(self.connection.host) || has(self.connection.hostFrom) || has(self.connection.database) || has(self.connection.databaseFrom) || has(self.connection.username) || has(self.connection.usernameFrom) || has(self.connection.password) || has(self.connection.passwordFrom) || has(self.connection.port) || has(self.connection.portFrom))) || has(self.driver)))",message="uri and structured fields are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.uriFrom) && ((has(self.connection) && (has(self.connection.host) || has(self.connection.hostFrom) || has(self.connection.database) || has(self.connection.databaseFrom) || has(self.connection.username) || has(self.connection.usernameFrom) || has(self.connection.password) || has(self.connection.passwordFrom) || has(self.connection.port) || has(self.connection.portFrom))) || has(self.driver)))",message="uriFrom and structured fields are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.connection) && (has(self.connection.host) || has(self.connection.hostFrom))) || ((has(self.connection.database) || has(self.connection.databaseFrom)) && (has(self.connection.username) || has(self.connection.usernameFrom)))",message="structured metastore requires database or databaseFrom and username or usernameFrom"
-// +kubebuilder:validation:XValidation:rule="!(has(self.createDatabase) && self.createDatabase) || (has(self.connection) && (has(self.connection.host) || has(self.connection.hostFrom)) && !has(self.uri) && !has(self.uriFrom))",message="createDatabase requires structured metastore (host/hostFrom set; database and username via the structured-fields rule) and is not supported with uri or uriFrom"
+// +kubebuilder:validation:XValidation:rule="!(has(self.host) && has(self.hostFrom))",message="host and hostFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.database) && has(self.databaseFrom))",message="database and databaseFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.username) && has(self.usernameFrom))",message="username and usernameFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.password) && has(self.passwordFrom))",message="password and passwordFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.uri) && (has(self.host) || has(self.hostFrom) || has(self.database) || has(self.databaseFrom) || has(self.username) || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom) || has(self.port) || has(self.portFrom) || has(self.driver)))",message="uri and structured fields are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.uriFrom) && (has(self.host) || has(self.hostFrom) || has(self.database) || has(self.databaseFrom) || has(self.username) || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom) || has(self.port) || has(self.portFrom) || has(self.driver)))",message="uriFrom and structured fields are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!((has(self.database) || has(self.databaseFrom) || has(self.username) || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom) || has(self.port) || has(self.portFrom) || has(self.driver)) && !(has(self.host) || has(self.hostFrom)))",message="structured fields require host or hostFrom to be set"
+// +kubebuilder:validation:XValidation:rule="!(has(self.host) || has(self.hostFrom)) || ((has(self.database) || has(self.databaseFrom)) && (has(self.username) || has(self.usernameFrom)))",message="structured metastore requires database or databaseFrom and username or usernameFrom"
+// +kubebuilder:validation:XValidation:rule="!(has(self.createDatabase) && self.createDatabase) || ((has(self.host) || has(self.hostFrom)) && !has(self.uri) && !has(self.uriFrom))",message="createDatabase requires structured metastore (host/hostFrom set; database and username via the structured-fields rule) and is not supported with uri or uriFrom"
 type MetastoreSpec struct {
 	// Full SQLAlchemy database URI. Mutually exclusive with structured fields and uriFrom.
 	// In Staging or Production, CRD validation rejects plain text URIs — use uriFrom to reference a Kubernetes Secret.
@@ -163,10 +169,55 @@ type MetastoreSpec struct {
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9_]+$`
 	Driver *string `json:"driver,omitempty"`
 
-	// Common Connection configuration elements
-	// currently includes (Host, Port, Database, Username, Password)
+	// Database hostname.
 	// +optional
-	Connection *ConnectionSpec `json:"connection,omitempty"`
+	// +kubebuilder:validation:MinLength=1
+	Host *string `json:"host,omitempty"`
+
+	// Reference to a Secret key containing the database hostname.
+	// Mutually exclusive with host.
+	// +optional
+	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
+
+	// Database port. Defaults per type (5432 for PostgreSQL, 3306 for MySQL).
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port *int32 `json:"port,omitempty"`
+
+	// Reference to a Secret key containing the database port as a decimal string.
+	// Mutually exclusive with port.
+	// +optional
+	PortFrom *corev1.SecretKeySelector `json:"portFrom,omitempty"`
+
+	// Database name.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Database *string `json:"database,omitempty"`
+
+	// Reference to a Secret key containing the database name.
+	// Mutually exclusive with database.
+	// +optional
+	DatabaseFrom *corev1.SecretKeySelector `json:"databaseFrom,omitempty"`
+
+	// Database username.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Username *string `json:"username,omitempty"`
+
+	// Reference to a Secret key containing the database username.
+	// Mutually exclusive with username.
+	// +optional
+	UsernameFrom *corev1.SecretKeySelector `json:"usernameFrom,omitempty"`
+
+	// Database password. In Staging or Production, CRD validation rejects plain text passwords — use passwordFrom to reference a Kubernetes Secret.
+	// +optional
+	Password *string `json:"password,omitempty"`
+
+	// Reference to a Secret key containing the database password.
+	// Mutually exclusive with password.
+	// +optional
+	PasswordFrom *corev1.SecretKeySelector `json:"passwordFrom,omitempty"`
 
 	// CreateDatabase, when true, instructs the operator to attach a one-shot
 	// init container to the migrate Job that issues `CREATE DATABASE` against
@@ -178,69 +229,6 @@ type MetastoreSpec struct {
 	// uriFrom is set.
 	// +optional
 	CreateDatabase *bool `json:"createDatabase,omitempty"`
-}
-
-// --- Shared connection and reference types (SupersetDatabase/SupersetDataset) ---
-
-// ConnectionSpec is an extract of the following fields from Metastore: Host,
-// Port, Username, Password and corresponding secret refs.
-// +kubebuilder:validation:XValidation:rule="!(has(self.host) && has(self.hostFrom))",message="host and hostFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.database) && has(self.databaseFrom))",message="database and databaseFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.username) && has(self.usernameFrom))",message="username and usernameFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!(has(self.password) && has(self.passwordFrom))",message="password and passwordFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!((has(self.database) || has(self.databaseFrom) || has(self.username) || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom) || has(self.port) || has(self.portFrom)) && !(has(self.host) || has(self.hostFrom)))",message="structured fields require host or hostFrom to be set"
-type ConnectionSpec struct {
-	// The database hostname.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Host *string `json:"host,omitempty"`
-
-	// Reference to a Secret key containing the database hostname.
-	// Mutually exclusive with Host.
-	// +optional
-	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
-
-	// Database port, defaults per type
-	// (5432 for PostgreSQL, 3306 for MySQL)
-	// when Port and PortFrom are unset.
-	// +optional
-	Port *int32 `json:"port,omitempty"`
-
-	// Reference to a Secret key containing the database port as a decimal string.
-	// Mutually exclusive with Port.
-	// +optional
-	PortFrom *corev1.SecretKeySelector `json:"portFrom,omitempty"`
-
-	// The database name to connect to.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Database *string `json:"database,omitempty"`
-
-	// Reference to a Secret key containing the database name.
-	// Mutually exclusive with Database.
-	// +optional
-	DatabaseFrom *corev1.SecretKeySelector `json:"databaseFrom,omitempty"`
-
-	// The database username.
-	// +optional
-	// +kubebuilder:validation:MinLength=1
-	Username *string `json:"username,omitempty"`
-
-	// Reference to a Secret key containing the database username.
-	// Mutually exclusive with Username.
-	// +optional
-	UsernameFrom *corev1.SecretKeySelector `json:"usernameFrom,omitempty"`
-
-	// The database password. In Staging or Production, CRD validation rejects plain
-	// text passwords — use passwordFrom to reference a Kubernetes Secret.
-	// +optional
-	Password *string `json:"password,omitempty"`
-
-	// Reference to a Secret key containing the database password.
-	// Mutually exclusive with Password.
-	// +optional
-	PasswordFrom *corev1.SecretKeySelector `json:"passwordFrom,omitempty"`
 }
 
 // SupersetRef references a Superset resource in the same namespace
@@ -292,22 +280,51 @@ const (
 // ValkeySpec configures Valkey as the shared cache backend, Celery message
 // broker, and SQL Lab results backend for Superset. When set, all sections
 // are enabled with sensible defaults — only host or hostFrom is required.
-// +kubebuilder:validation:XValidation:rule="has(self.connection) && (has(self.connection.host) != has(self.connection.hostFrom))",message="exactly one of host or hostFrom must be set"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.port) && has(self.connection.portFrom))",message="port and portFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.username) && has(self.connection.usernameFrom))",message="username and usernameFrom are mutually exclusive"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || !(has(self.connection.password) && has(self.connection.passwordFrom))",message="password and passwordFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="has(self.host) != has(self.hostFrom)",message="exactly one of host or hostFrom must be set"
+// +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.username) && has(self.usernameFrom))",message="username and usernameFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.password) && has(self.passwordFrom))",message="password and passwordFrom are mutually exclusive"
 type ValkeySpec struct {
-	// Valkey connection configuration.
-	// Includes (as well as their secret references):
-	// - Host
-	// - Port
-	// - Username
-	// - Password
-	// - Database name (extra, can be ignored) 
-	// Default port number of 6379 at runtime when neither port nor
+	// Valkey server hostname.
+	// Mutually exclusive with hostFrom.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Host string `json:"host,omitempty"`
+
+	// Reference to a Secret key containing the Valkey server hostname.
+	// Mutually exclusive with host.
+	// +optional
+	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
+
+	// Valkey server port. Defaults to 6379 at runtime when neither port nor
 	// portFrom is set.
 	// +optional
-	Connection *ConnectionSpec `json:"connection,omitempty"`
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65535
+	Port *int32 `json:"port,omitempty"`
+
+	// Reference to a Secret key containing the Valkey server port as a decimal string.
+	// Mutually exclusive with port.
+	// +optional
+	PortFrom *corev1.SecretKeySelector `json:"portFrom,omitempty"`
+
+	// Valkey username. Useful for Redis ACL or managed Redis-compatible services.
+	// +optional
+	Username *string `json:"username,omitempty"`
+
+	// Reference to a Secret key containing the Valkey username.
+	// Mutually exclusive with username.
+	// +optional
+	UsernameFrom *corev1.SecretKeySelector `json:"usernameFrom,omitempty"`
+
+	// Plain text password. Only allowed in Development mode — use passwordFrom in Staging or Production.
+	// +optional
+	Password *string `json:"password,omitempty"`
+
+	// Reference to a Secret key containing the Valkey password.
+	// Mutually exclusive with password.
+	// +optional
+	PasswordFrom *corev1.SecretKeySelector `json:"passwordFrom,omitempty"`
 
 	// SSL/TLS configuration. When set, enables SSL for the Valkey connection.
 	// +optional

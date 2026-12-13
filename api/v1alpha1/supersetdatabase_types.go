@@ -24,6 +24,69 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// DatabaseConnectionSpec holds the structured connection settings for a
+// database imported into Superset: host, port, database, username, and
+// password, each with a Secret-backed *From counterpart. Plaintext
+// password is rejected unconditionally (see SupersetDatabaseSpec rules).
+// +kubebuilder:validation:XValidation:rule="!(has(self.host) && has(self.hostFrom))",message="host and hostFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.port) && has(self.portFrom))",message="port and portFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.database) && has(self.databaseFrom))",message="database and databaseFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.username) && has(self.usernameFrom))",message="username and usernameFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!(has(self.password) && has(self.passwordFrom))",message="password and passwordFrom are mutually exclusive"
+// +kubebuilder:validation:XValidation:rule="!((has(self.database) || has(self.databaseFrom) || has(self.username) || has(self.usernameFrom) || has(self.password) || has(self.passwordFrom) || has(self.port) || has(self.portFrom)) && !(has(self.host) || has(self.hostFrom)))",message="structured fields require host or hostFrom to be set"
+type DatabaseConnectionSpec struct {
+	// The database hostname.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Host *string `json:"host,omitempty"`
+
+	// Reference to a Secret key containing the database hostname.
+	// Mutually exclusive with Host.
+	// +optional
+	HostFrom *corev1.SecretKeySelector `json:"hostFrom,omitempty"`
+
+	// Database port, defaults per type
+	// (5432 for PostgreSQL, 3306 for MySQL)
+	// when Port and PortFrom are unset.
+	// +optional
+	Port *int32 `json:"port,omitempty"`
+
+	// Reference to a Secret key containing the database port as a decimal string.
+	// Mutually exclusive with Port.
+	// +optional
+	PortFrom *corev1.SecretKeySelector `json:"portFrom,omitempty"`
+
+	// The database name to connect to.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Database *string `json:"database,omitempty"`
+
+	// Reference to a Secret key containing the database name.
+	// Mutually exclusive with Database.
+	// +optional
+	DatabaseFrom *corev1.SecretKeySelector `json:"databaseFrom,omitempty"`
+
+	// The database username.
+	// +optional
+	// +kubebuilder:validation:MinLength=1
+	Username *string `json:"username,omitempty"`
+
+	// Reference to a Secret key containing the database username.
+	// Mutually exclusive with Username.
+	// +optional
+	UsernameFrom *corev1.SecretKeySelector `json:"usernameFrom,omitempty"`
+
+	// The database password. In Staging or Production, CRD validation rejects plain
+	// text passwords — use passwordFrom to reference a Kubernetes Secret.
+	// +optional
+	Password *string `json:"password,omitempty"`
+
+	// Reference to a Secret key containing the database password.
+	// Mutually exclusive with Password.
+	// +optional
+	PasswordFrom *corev1.SecretKeySelector `json:"passwordFrom,omitempty"`
+}
+
 // SupersetDatabaseSpec defines a database asset imported into Superset.
 // +kubebuilder:validation:XValidation:rule="has(self.connection) != has(self.uriFrom)",message="exactly one of connection or uriFrom is required"
 // +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || has(self.engine)",message="engine is required with uriFrom"
@@ -56,7 +119,7 @@ type SupersetDatabaseSpec struct {
 	// Connection supplies structured database connection settings.
 	// Mutually exclusive with uriFrom.
 	// +optional
-	Connection *ConnectionSpec `json:"connection,omitempty"`
+	Connection *DatabaseConnectionSpec `json:"connection,omitempty"`
 	// URIFrom references a Secret key containing the complete SQLAlchemy URI.
 	// Plaintext URI values are intentionally unsupported.
 	// +optional

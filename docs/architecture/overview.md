@@ -194,13 +194,12 @@ For example, given a structured metastore configuration:
 ```yaml
 spec:
   metastore:
-    connection:
-      host: db.example.com
-      database: superset
-      username: superset
-      passwordFrom:
-        name: db-credentials
-        key: password
+    host: db.example.com
+    database: superset
+    username: superset
+    passwordFrom:
+      name: db-credentials
+      key: password
   config: |
     ROW_LIMIT = 10000
   celeryWorker:
