@@ -179,7 +179,7 @@ func TestBuildDatabaseImportInput(t *testing.T) {
 		db.Spec.URIFrom = nil
 		sel := importTestSelector("conn", "host")
 		pw := importTestSelector("conn", "pw")
-		db.Spec.Connection = &supersetv1alpha1.ConnectionSpec{
+		db.Spec.Connection = &supersetv1alpha1.DatabaseConnectionSpec{
 			Host: new("pg"), Port: new(int32(5432)), Database: new("sales"), Username: new("admin"),
 			HostFrom: &sel, PasswordFrom: &pw,
 		}
@@ -248,7 +248,7 @@ func TestBuildDatabaseImportInput(t *testing.T) {
 	}{
 		"missing name": {func(d *supersetv1alpha1.SupersetDatabase) { d.Spec.Name = "" }, "name is required"},
 		"plaintext password": {func(d *supersetv1alpha1.SupersetDatabase) {
-			d.Spec.Connection = &supersetv1alpha1.ConnectionSpec{Password: new("secret")}
+			d.Spec.Connection = &supersetv1alpha1.DatabaseConnectionSpec{Password: new("secret")}
 		}, "plaintext database password"},
 		"neither connection nor uri": {func(d *supersetv1alpha1.SupersetDatabase) { d.Spec.URIFrom = nil }, "connection or uriFrom"},
 	}

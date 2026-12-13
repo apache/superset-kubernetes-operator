@@ -43,33 +43,31 @@ spec:
     name: superset-secret
     key: secret-key
   metastore:
-    connection:
-      hostFrom:
-        name: superset-db
-        key: host
-      portFrom:
-        name: superset-db
-        key: port
-      databaseFrom:
-        name: superset-db
-        key: dbname
-      usernameFrom:
-        name: superset-db
-        key: username
-      passwordFrom:
-        name: superset-db
-        key: password
+    hostFrom:
+      name: superset-db
+      key: host
+    portFrom:
+      name: superset-db
+      key: port
+    databaseFrom:
+      name: superset-db
+      key: dbname
+    usernameFrom:
+      name: superset-db
+      key: username
+    passwordFrom:
+      name: superset-db
+      key: password
   valkey:
-    connection:
-      hostFrom:
-        name: valkey-connection
-        key: endpoint
-      portFrom:
-        name: valkey-connection
-        key: port
-      passwordFrom:
-        name: valkey-connection
-        key: password
+    hostFrom:
+      name: valkey-connection
+      key: endpoint
+    portFrom:
+      name: valkey-connection
+      key: port
+    passwordFrom:
+      name: valkey-connection
+      key: password
   deploymentTemplate:
     revisionHistoryLimit: 3
   podTemplate:

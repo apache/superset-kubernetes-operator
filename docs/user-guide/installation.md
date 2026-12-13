@@ -248,8 +248,7 @@ spec:
       key: uri
 
   valkey:
-    connection:
-      host: valkey.default.svc
+    host: valkey.default.svc
 
   webServer:
     replicas: 2

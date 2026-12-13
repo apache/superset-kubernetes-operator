@@ -95,18 +95,16 @@ spec:
     name: app-secret
     key: secret-key
   metastore:
-    connection:
-      hostFrom: {name: database, key: host}
-      portFrom: {name: database, key: port}
-      databaseFrom: {name: database, key: dbname}
-      usernameFrom: {name: database, key: username}
-      passwordFrom: {name: database, key: password}
+    hostFrom: {name: database, key: host}
+    portFrom: {name: database, key: port}
+    databaseFrom: {name: database, key: dbname}
+    usernameFrom: {name: database, key: username}
+    passwordFrom: {name: database, key: password}
     createDatabase: true
   valkey:
-    connection:
-      hostFrom: {name: valkey, key: host}
-      portFrom: {name: valkey, key: port}
-      passwordFrom: {name: valkey, key: password}
+    hostFrom: {name: valkey, key: host}
+    portFrom: {name: valkey, key: port}
+    passwordFrom: {name: valkey, key: password}
   lifecycle:
     disabled: true
 `, namespace)
