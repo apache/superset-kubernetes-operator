@@ -30,8 +30,8 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -45,9 +45,9 @@ const importRequeueInterval = 10 * time.Second
 // parentReadyResult contains the API endpoint and image selected from the
 // parent's web-server configuration.
 type parentReadyResult struct {
-	Parent *supersetv1alpha1.Superset
-	URL string
-	Image string
+	Parent  *supersetv1alpha1.Superset
+	URL     string
+	Image   string
 	Version string
 }
 
@@ -60,10 +60,14 @@ func checkParentReady(ctx context.Context, c client.Client, child client.Object,
 	}
 	parent := &supersetv1alpha1.Superset{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: child.GetNamespace(), Name: ref.Name}, parent); err != nil {
-		if apierrors.IsNotFound(err) { return nil, "ParentNotFound", nil }
+		if apierrors.IsNotFound(err) {
+			return nil, "ParentNotFound", nil
+		}
 		return nil, "", fmt.Errorf("get referenced Superset: %w", err)
 	}
-	if parent.Spec.Suspend != nil && *parent.Spec.Suspend { return nil, "ParentSuspended", nil }
+	if parent.Spec.Suspend != nil && *parent.Spec.Suspend {
+		return nil, "ParentSuspended", nil
+	}
 	if !conditionTrue(parent.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable) || !conditionObserved(parent.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable, parent.Generation) || parent.Status.ObservedGeneration != parent.Generation {
 		return nil, "ParentUnavailable", nil
 	}
@@ -82,24 +86,54 @@ func checkParentReady(ctx context.Context, c client.Client, child client.Object,
 	}
 	for i := range jobs.Items {
 		j := &jobs.Items[i]
-		if j.DeletionTimestamp != nil || (j.Labels[common.LabelKeyInitTask] != "" && !jobCompleteOrFailed(j)) {
-			return nil, "ParentLifecycleRunning", nil
+		// Import Jobs share the parent label but never gate imports.
+		if j.Labels[common.LabelKeyImportJob] != "" {
+			continue
 		}
+		task := j.Labels[common.LabelKeyInitTask]
+		if task == "" {
+			continue
+		}
+		if jobCompleteOrFailed(j) {
+			continue
+		}
+		if j.DeletionTimestamp != nil {
+			// Being replaced by the parent or retention-cleaned; no longer blocks.
+			continue
+		}
+		// A Job belonging to an already-completed task attempt is a stale
+		// leftover; the parent's status conditions remain the primary gate.
+		if checksum := j.Annotations[common.AnnotationConfigChecksum]; checksum != "" && parent.Status.Lifecycle != nil {
+			if completed := parent.Status.Lifecycle.LastCompletedChecksums[task]; completed != "" && checksum == completed {
+				continue
+			}
+		}
+		return nil, "ParentLifecycleRunning", nil
 	}
-	if parent.Spec.WebServer == nil { return nil, "WebServerNotConfigured", nil }
+	if parent.Spec.WebServer == nil {
+		return nil, "WebServerNotConfigured", nil
+	}
 	serviceName, port := webServerServiceRef(parent)
 	svc := &corev1.Service{}
 	if err := c.Get(ctx, types.NamespacedName{Namespace: parent.Namespace, Name: serviceName}, svc); err != nil {
-		if apierrors.IsNotFound(err) { return nil, "WebServerServiceNotFound", nil }
+		if apierrors.IsNotFound(err) {
+			return nil, "WebServerServiceNotFound", nil
+		}
 		return nil, "", fmt.Errorf("get web-server Service: %w", err)
 	}
-	if svc.DeletionTimestamp != nil { return nil, "WebServerServiceTerminating", nil }
+	if svc.DeletionTimestamp != nil {
+		return nil, "WebServerServiceTerminating", nil
+	}
 	image, version := resolveWebServerImage(parent)
 	return &parentReadyResult{Parent: parent, URL: "http://" + net.JoinHostPort(serviceName, strconv.Itoa(int(port))), Image: image, Version: version}, "", nil
 }
 
 func jobCompleteOrFailed(job *batchv1.Job) bool {
-	for _, c := range job.Status.Conditions { if c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed { return true } }
+	for _, c := range job.Status.Conditions {
+		if c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed {
+			return true
+		}
+	}
 	return false
 }
 
@@ -117,22 +151,33 @@ func conditionObserved(conditions []metav1.Condition, conditionType string, gene
 func persistUUIDIfMissing(ctx context.Context, c client.Client, child client.Object) (bool, error) {
 	var current *string
 	switch x := child.(type) {
-	case *supersetv1alpha1.SupersetDatabase: current = x.Status.UUID
-	case *supersetv1alpha1.SupersetDataset: current = x.Status.UUID
-	default: return false, fmt.Errorf("unsupported import resource %T", child)
+	case *supersetv1alpha1.SupersetDatabase:
+		current = x.Status.UUID
+	case *supersetv1alpha1.SupersetDataset:
+		current = x.Status.UUID
+	default:
+		return false, fmt.Errorf("unsupported import resource %T", child)
 	}
-	if current != nil && *current != "" { return false, nil }
+	if current != nil && *current != "" {
+		return false, nil
+	}
 	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil { return false, fmt.Errorf("generate import UUID: %w", err) }
+	if _, err := rand.Read(raw); err != nil {
+		return false, fmt.Errorf("generate import UUID: %w", err)
+	}
 	raw[6] = (raw[6] & 0x0f) | 0x40
 	raw[8] = (raw[8] & 0x3f) | 0x80
 	uuid := fmt.Sprintf("%s-%s-%s-%s-%s", hex.EncodeToString(raw[:4]), hex.EncodeToString(raw[4:6]), hex.EncodeToString(raw[6:8]), hex.EncodeToString(raw[8:10]), hex.EncodeToString(raw[10:]))
 	base := child.DeepCopyObject().(client.Object)
 	switch x := child.(type) {
-	case *supersetv1alpha1.SupersetDatabase: x.Status.UUID = &uuid
-	case *supersetv1alpha1.SupersetDataset: x.Status.UUID = &uuid
+	case *supersetv1alpha1.SupersetDatabase:
+		x.Status.UUID = &uuid
+	case *supersetv1alpha1.SupersetDataset:
+		x.Status.UUID = &uuid
 	}
-	if err := c.Status().Patch(ctx, child, client.MergeFrom(base)); err != nil { return false, fmt.Errorf("persist generated UUID: %w", err) }
+	if err := c.Status().Patch(ctx, child, client.MergeFrom(base)); err != nil {
+		return false, fmt.Errorf("persist generated UUID: %w", err)
+	}
 	return true, nil
 }
 

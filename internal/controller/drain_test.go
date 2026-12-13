@@ -20,6 +20,7 @@ package controller
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -518,6 +519,92 @@ func TestDrainComponents_WaitsForComponentPods(t *testing.T) {
 	if drained {
 		t.Fatal("expected drained=false while a component pod remains")
 	}
+}
+
+// TestDrainComponents_PodCounting pins which pods gate the drain: only pods
+// carrying a non-empty app.kubernetes.io/component label — minus init and
+// maintenance-page — count as component workloads. Import Job pods carry the
+// parent label but no component label, and finished import Jobs retain their
+// pods for up to ttlSecondsAfterFinished (1h), so they must never stall the
+// drain. Label keys/values are literal so a constant change fails here.
+func TestDrainComponents_PodCounting(t *testing.T) {
+	ctx := context.Background()
+
+	newReconciler := func(t *testing.T, pods ...*corev1.Pod) (*SupersetReconciler, *supersetv1alpha1.Superset) {
+		t.Helper()
+		scheme := testScheme(t)
+		superset := &supersetv1alpha1.Superset{
+			Name: "test", Namespace: "default",
+			Spec: supersetv1alpha1.SupersetSpec{WebServer: &supersetv1alpha1.WebServerComponentSpec{}},
+		}
+		objs := make([]client.Object, 0, 1+len(pods))
+		objs = append(objs, superset)
+		for _, pod := range pods {
+			objs = append(objs, pod)
+		}
+		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objs...).Build()
+		return &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(10)}, superset
+	}
+	parentPod := func(name string, extra map[string]string) *corev1.Pod {
+		labels := map[string]string{common.LabelKeyParent: "test"}
+		maps.Copy(labels, extra)
+		return &corev1.Pod{Name: name, Namespace: "default", Labels: labels}
+	}
+
+	t.Run("import-job pod does not stall the drain", func(t *testing.T) {
+		r, superset := newReconciler(t, parentPod("db-database-0123456789-x", map[string]string{
+			"superset.apache.org/import-job": "true",
+		}))
+		drained, err := r.drainComponents(ctx, superset)
+		if err != nil {
+			t.Fatalf("drainComponents: %v", err)
+		}
+		if !drained {
+			t.Fatal("expected drained=true with only an import-job pod remaining")
+		}
+	})
+
+	t.Run("pod without a component label does not stall the drain", func(t *testing.T) {
+		r, superset := newReconciler(t, parentPod("foreign-pod", nil))
+		drained, err := r.drainComponents(ctx, superset)
+		if err != nil {
+			t.Fatalf("drainComponents: %v", err)
+		}
+		if !drained {
+			t.Fatal("expected drained=true with only an unlabeled pod remaining")
+		}
+	})
+
+	t.Run("component pod still stalls the drain", func(t *testing.T) {
+		r, superset := newReconciler(t, parentPod("test-web-server-x", map[string]string{
+			common.LabelKeyComponent: string(common.ComponentWebServer),
+		}))
+		drained, err := r.drainComponents(ctx, superset)
+		if err != nil {
+			t.Fatalf("drainComponents: %v", err)
+		}
+		if drained {
+			t.Fatal("expected drained=false while a component pod remains")
+		}
+	})
+
+	t.Run("init and maintenance-page pods remain excluded", func(t *testing.T) {
+		r, superset := newReconciler(t,
+			parentPod("test-init-y", map[string]string{
+				common.LabelKeyComponent: string(common.ComponentInit),
+			}),
+			parentPod("test-maintenance-page-z", map[string]string{
+				common.LabelKeyComponent: string(common.ComponentMaintenancePage),
+			}),
+		)
+		drained, err := r.drainComponents(ctx, superset)
+		if err != nil {
+			t.Fatalf("drainComponents: %v", err)
+		}
+		if !drained {
+			t.Fatal("expected drained=true with only init and maintenance-page pods remaining")
+		}
+	})
 }
 
 func TestHasExistingWebServerWorkload(t *testing.T) {

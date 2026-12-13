@@ -102,6 +102,16 @@ func TestJobCompleteOrFailed(t *testing.T) {
 func TestCheckParentReady(t *testing.T) {
 	ref := &supersetv1alpha1.SupersetRef{Name: "parent"}
 	child := &supersetv1alpha1.SupersetDatabase{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"}}
+	now := metav1.Now()
+	importJobLabels := func() map[string]string {
+		return map[string]string{
+			common.LabelKeyParent:                "parent",
+			"superset.apache.org/import-child":   "db",
+			"superset.apache.org/import-kind":    "database",
+			"superset.apache.org/import-job":     "true",
+			"superset.apache.org/import-version": "v1",
+		}
+	}
 
 	cases := []struct {
 		name      string
@@ -146,6 +156,50 @@ func TestCheckParentReady(t *testing.T) {
 				}},
 				Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}},
 			},
+		}},
+		// Regression: an import Job being foreground-deleted (checksum change or
+		// failed-retry replacement) must not block every child of the parent.
+		{name: "deleting import job is ignored", ref: ref, want: "", extra: []client.Object{
+			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: "db-database-0123456789", Namespace: "default",
+				DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"},
+				Labels: importJobLabels(),
+			}},
+		}},
+		{name: "running import job is ignored", ref: ref, want: "", extra: []client.Object{
+			&batchv1.Job{
+				ObjectMeta: metav1.ObjectMeta{Name: "db-database-0123456789", Namespace: "default", Labels: importJobLabels()},
+				Status:     batchv1.JobStatus{Active: 1},
+			},
+		}},
+		{name: "deleting lifecycle job is ignored", ref: ref, want: "", extra: []client.Object{
+			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: "parent-migrate", Namespace: "default",
+				DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"},
+				Labels: map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
+			}},
+		}},
+		{name: "lifecycle job for an already-completed attempt is ignored", ref: ref, want: "", mutate: func(p *supersetv1alpha1.Superset) {
+			p.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{
+				LastCompletedChecksums: map[string]string{"migrate": "sha256:done"},
+			}
+		}, extra: []client.Object{
+			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: "parent-migrate", Namespace: "default",
+				Annotations: map[string]string{common.AnnotationConfigChecksum: "sha256:done"},
+				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
+			}},
+		}},
+		{name: "lifecycle job with an unfinished checksum still blocks", ref: ref, want: "ParentLifecycleRunning", mutate: func(p *supersetv1alpha1.Superset) {
+			p.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{
+				LastCompletedChecksums: map[string]string{"migrate": "sha256:done"},
+			}
+		}, extra: []client.Object{
+			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+				Name: "parent-migrate", Namespace: "default",
+				Annotations: map[string]string{common.AnnotationConfigChecksum: "sha256:new"},
+				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
+			}},
 		}},
 		{name: "web server not configured", ref: ref, want: "WebServerNotConfigured", mutate: func(p *supersetv1alpha1.Superset) {
 			p.Spec.WebServer = nil
