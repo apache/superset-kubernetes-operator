@@ -180,7 +180,18 @@ func (r *SupersetReconciler) drainComponents(ctx context.Context, superset *supe
 
 	componentPods := 0
 	for i := range podList.Items {
+		// Import Job pods are not component workloads and linger up to the
+		// Job's TTL after finishing — they must not stall the drain.
+		if podList.Items[i].Labels[naming.LabelKeyImportJob] != "" {
+			continue
+		}
+		// Only pods belonging to a component workload gate the drain. Unlabeled
+		// pods — import Jobs, foreign pods — never do, which also covers
+		// pre-upgrade import pods created before the import-job label existed.
 		component := podList.Items[i].Labels[naming.LabelKeyComponent]
+		if component == "" {
+			continue
+		}
 		if component != string(naming.ComponentInit) && component != string(naming.ComponentMaintenancePage) {
 			componentPods++
 		}

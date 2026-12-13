@@ -206,6 +206,40 @@ func TestEnsureImportJob(t *testing.T) {
 		}
 	})
 
+	t.Run("stamps the import-job label on the Job, pod template, and runner ConfigMap", func(t *testing.T) {
+		// Literal strings on purpose: a change to the constant or the value
+		// must fail here, since lifecycle gating and drain depend on it.
+		c, cfg, db := importJobFixture(t)
+		job, _, err := ensureImportJob(ctx, c, testScheme(t), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{
+			"superset.apache.org/import-child":    "db",
+			"superset.apache.org/import-kind":     "database",
+			"superset.apache.org/import-version":  "v1",
+			"superset.apache.org/parent":          "parent",
+			"superset.apache.org/import-checksum": "aaaaaaaaaa",
+			"superset.apache.org/import-job":      "true",
+		}
+		for _, got := range []map[string]string{job.Labels, job.Spec.Template.Labels} {
+			for k, v := range want {
+				if got[k] != v {
+					t.Errorf("label[%q] = %q, want %q", k, got[k], v)
+				}
+			}
+		}
+		cm := &corev1.ConfigMap{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: stableImportConfigMapName(db, "Database", cfg.Checksum)}, cm); err != nil {
+			t.Fatal(err)
+		}
+		for k, v := range want {
+			if cm.Labels[k] != v {
+				t.Errorf("runner ConfigMap label[%q] = %q, want %q", k, cm.Labels[k], v)
+			}
+		}
+	})
+
 	t.Run("lifecycle of one Job", func(t *testing.T) {
 		c, cfg, db := importJobFixture(t)
 		scheme := testScheme(t)
