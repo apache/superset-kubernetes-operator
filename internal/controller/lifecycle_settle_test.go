@@ -114,7 +114,7 @@ func TestCheckUpgradeGates_SupervisedApprovalRequiresRecordedToken(t *testing.T)
 			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	gated := r.checkUpgradeGates(context.Background(), superset, true, lastImage, currentImage)
 	if !gated {
@@ -157,7 +157,7 @@ func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedTarget(t *testing.T
 			},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	gated := r.checkUpgradeGates(context.Background(), superset, true, lastImage, newTarget)
 	if !gated {
@@ -189,7 +189,7 @@ func TestCheckUpgradeGates_SupervisedBlockedDowngradeNeedsOneApproval(t *testing
 			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	if !r.checkUpgradeGates(context.Background(), superset, true, lastImage, currentImage) {
 		t.Fatal("expected the downgrade to be gated")
@@ -221,7 +221,7 @@ func TestCheckUpgradeGates_StaleApprovalDoesNotApproveChangedDowngrade(t *testin
 			Lifecycle: &supersetv1alpha1.LifecycleStatus{},
 		},
 	}
-	r := &SupersetReconciler{}
+	r := &SupersetReconciler{Recorder: events.NewFakeRecorder(10)}
 
 	r.checkUpgradeGates(context.Background(), superset, true, lastImage, oldTarget)
 	superset.Annotations = map[string]string{annotationApproveUpgrade: upgradeApprovalToken(lastImage, oldTarget)}

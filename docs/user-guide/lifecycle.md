@@ -129,7 +129,7 @@ spec:
     upgradeMode: Supervised
 ```
 
-When an image change is detected in supervised mode, the operator sets `status.phase: AwaitingApproval` and records the upgrade context in `status.lifecycle.upgrade`. Approve the upgrade by annotating the CR with the recorded approval token:
+When an image change is detected in supervised mode, the operator sets `status.phase: AwaitingApproval`, records the upgrade context in `status.lifecycle.upgrade`, and emits one `AwaitingApproval` Event on the Superset with the approve command, so `kubectl describe superset` and Event-based alerting show the pending upgrade. Approve the upgrade by annotating the CR with the recorded approval token:
 
 ```bash
 TOKEN=$(kubectl get superset my-superset \
@@ -138,7 +138,7 @@ kubectl annotate superset my-superset \
   superset.apache.org/approve-upgrade="${TOKEN}" --overwrite
 ```
 
-The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`, unless migrate already completed on the newer release (for example, init failed after it). The database is then on that release, so setting the image back is a new change, compared against the image migrate ran on, and it needs its own approval. You can monitor the upgrade status with:
+The approval is consumed once: the operator clears the annotation automatically after lifecycle tasks complete or the image change is otherwise settled. This prevents a stale approval annotation from approving a later image change. If the target image changes while an upgrade is awaiting approval, the approval token changes, the operator emits a new `AwaitingApproval` Event with the new token, and the new transition must be approved separately. Setting the image back to the running version cancels the pending upgrade and clears `status.lifecycle.upgrade`, unless migrate already completed on the newer release (for example, init failed after it). The database is then on that release, so setting the image back is a new change, compared against the image migrate ran on, and it needs its own approval. You can monitor the upgrade status with:
 
 ```bash
 kubectl get superset my-superset -o jsonpath='{.status.lifecycle}'
@@ -175,7 +175,7 @@ spec:
 
 The operator compares the old and new images the same way it decides whether they are the [same release](#changing-the-image-tag), and records the result in `status.lifecycle.upgrade.direction` as `Upgrade`, `Downgrade`, `Same` or `Unknown`. A release candidate is lower than its release, so `6.0.0` → `6.0.0rc4` is a downgrade.
 
-A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending, nothing needs approval, and the operator clears `status.lifecycle.upgrade`.
+A blocked downgrade sets `status.phase: AwaitingApproval` and the `LifecycleComplete` condition reason `DowngradeAwaitingApproval`, and the operator emits one `DowngradeAwaitingApproval` Warning Event with the approve command. Approve it with the same annotation as a [supervised upgrade](#upgrade-mode). Approving runs migrate on the older image, which runs `superset db upgrade` and doesn't undo the newer release's schema changes, so restore a database backup taken before the upgrade first. With `upgradeMode: Supervised`, one annotation approves both. To cancel instead, set the image back to the version that is running; the change is then no longer pending, nothing needs approval, and the operator clears `status.lifecycle.upgrade`.
 
 Once migrate has completed on the newer release, setting the image back no longer cancels anything. This happens when an upgrade migrates the database and then fails, for example in init: the database is already on the newer release, so the operator compares against the image migrate ran on, and moving back is a downgrade that `Block` gates and `Warn` reports like any other. This is the usual rollback after a failed upgrade: restore the backup, set the image back, then approve. The change keeps the same approval token while its tasks run, so it's approved once.
 
@@ -221,7 +221,7 @@ spec:
 
 When enabled, the operator spins up a lightweight maintenance page **before** draining components and redirects all traffic from the web-server Service to it. The maintenance page is only started when a drain will actually run and the web-server component already has an existing workload. Initial installs skip the maintenance page because there is no existing web traffic to preserve. The Service name and ClusterIP are preserved, so Ingress, HTTPRoute, and direct Service consumers continue working without interruption. After lifecycle tasks complete, traffic is returned to the web-server pods automatically.
 
-Parent Superset events report operator-level lifecycle milestones such as maintenance routing, drain start/completion, task starts, retries, and failures. Kubernetes-native Deployment, ReplicaSet, Job, and Pod events remain the source for lower-level workload creation and scaling details.
+Parent Superset events report operator-level lifecycle milestones such as maintenance routing, drain start/completion, task starts, completions, retries, and failures, and a supervised upgrade that is waiting for approval. Kubernetes-native Deployment, ReplicaSet, Job, and Pod events remain the source for lower-level workload creation and scaling details.
 
 All paths return a 302 redirect to `/`, which serves the maintenance HTML page with a 30-second auto-refresh.
 

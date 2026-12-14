@@ -529,8 +529,15 @@ func (r *SupersetReconciler) checkUpgradeGates(
 			"The operator can't migrate the database down: restore a backup taken before the upgrade, then approve with: %s",
 			oldTag, newTag, approve)
 	}
-	if !hasLifecycleConditionReason(superset, reason) {
+	// Emit the event when the wait starts, and again when the target changes
+	// mid-wait, so the latest event always carries the token that works.
+	if !contextMatches || !hasLifecycleConditionReason(superset, reason) {
 		log.Info("Upgrade awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag, "reason", reason)
+		eventType := corev1.EventTypeNormal
+		if blockDowngrade {
+			eventType = corev1.EventTypeWarning
+		}
+		r.Recorder.Eventf(superset, nil, eventType, reason, "Lifecycle", "%s", message)
 	} else {
 		log.V(1).Info("Upgrade still awaiting approval", "name", superset.Name, "from", oldTag, "to", newTag, "reason", reason)
 	}

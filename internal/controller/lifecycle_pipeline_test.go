@@ -915,6 +915,54 @@ func TestCheckUpgradeGates(t *testing.T) {
 		assert.EqualValues(t, "AwaitingApproval", s.Status.Phase)
 	})
 
+	t.Run("supervised upgrade emits one AwaitingApproval event", func(t *testing.T) {
+		mode := supersetv1alpha1.UpgradeModeSupervised
+		recorder := events.NewFakeRecorder(10)
+		r := &SupersetReconciler{Recorder: recorder}
+		s := &supersetv1alpha1.Superset{
+			Name: "test",
+			Spec: supersetv1alpha1.SupersetSpec{
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{UpgradeMode: &mode},
+			},
+			Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{}},
+		}
+
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.0.0"))
+		assertNextEventContains(t, recorder,
+			"Normal AwaitingApproval Upgrade from 2.0.0 to 3.0.0 detected. Approve with: kubectl annotate superset test "+
+				annotationApproveUpgrade+"="+s.Status.Lifecycle.Upgrade.ApprovalToken)
+
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.0.0"))
+		assertNoEvents(t, recorder)
+	})
+
+	t.Run("supervised upgrade retargeted mid-wait emits a new AwaitingApproval event", func(t *testing.T) {
+		mode := supersetv1alpha1.UpgradeModeSupervised
+		recorder := events.NewFakeRecorder(10)
+		r := &SupersetReconciler{Recorder: recorder}
+		s := &supersetv1alpha1.Superset{
+			Name: "test",
+			Spec: supersetv1alpha1.SupersetSpec{
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{UpgradeMode: &mode},
+			},
+			Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{}},
+		}
+
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.0.0"))
+		oldToken := s.Status.Lifecycle.Upgrade.ApprovalToken
+		assertNextEventContains(t, recorder, "Normal AwaitingApproval Upgrade from 2.0.0 to 3.0.0 detected.")
+
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.1.0"))
+		newToken := s.Status.Lifecycle.Upgrade.ApprovalToken
+		assert.NotEqual(t, oldToken, newToken)
+		assertNextEventContains(t, recorder,
+			"Normal AwaitingApproval Upgrade from 2.0.0 to 3.1.0 detected. Approve with: kubectl annotate superset test "+
+				annotationApproveUpgrade+"="+newToken)
+
+		assert.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.1.0"))
+		assertNoEvents(t, recorder)
+	})
+
 	t.Run("automatic upgrade proceeds past the gate", func(t *testing.T) {
 		s := &supersetv1alpha1.Superset{
 			Name:   "test",
@@ -960,7 +1008,7 @@ func TestCheckUpgradeGates_VersionPolicy(t *testing.T) {
 		{"warn downgrade proceeds with event", supersetv1alpha1.VersionPolicyWarn, v610, v600, false, "Downgrade", "Warning DowngradeDetected"},
 		{"warn upgrade proceeds silently", supersetv1alpha1.VersionPolicyWarn, v600, v610, false, "Upgrade", ""},
 		{"warn unknown proceeds with event", supersetv1alpha1.VersionPolicyWarn, v610, sha, false, "Unknown", "Warning VersionComparisonSkipped"},
-		{"block downgrade is gated", supersetv1alpha1.VersionPolicyBlock, v610, v600, true, "Downgrade", ""},
+		{"block downgrade is gated with event", supersetv1alpha1.VersionPolicyBlock, v610, v600, true, "Downgrade", "Warning DowngradeAwaitingApproval Downgrade from 6.1.0 to 6.0.0 blocked"},
 		{"block upgrade proceeds", supersetv1alpha1.VersionPolicyBlock, v600, v610, false, "Upgrade", ""},
 		{"block same release proceeds", supersetv1alpha1.VersionPolicyBlock, v600, "apache/superset:6.0.0-py312", false, "Same", ""},
 		{"block unknown proceeds with event", supersetv1alpha1.VersionPolicyBlock, v610, sha, false, "Unknown", "Warning VersionComparisonSkipped"},
