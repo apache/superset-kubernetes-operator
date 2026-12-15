@@ -315,7 +315,7 @@ The top-level `status.phase` reflects the overall instance state:
 | `Degraded` | One or more components are not fully ready |
 | `Suspended` | `spec.suspend: true` — all reconciliation paused |
 | `Blocked` | Configuration error (e.g. an invalid `seed.cronSchedule`) — lifecycle tasks will not run until corrected |
-| `AwaitingApproval` | Supervised upgrade mode — waiting for the target-bound approval annotation before proceeding |
+| `AwaitingApproval` | Supervised upgrade mode, or a downgrade under `versionPolicy: Block` — waiting for the target-bound approval annotation before proceeding |
 
 Drain progress is reported on `status.lifecycle.phase=Draining`; it does not replace the top-level parent phase.
 

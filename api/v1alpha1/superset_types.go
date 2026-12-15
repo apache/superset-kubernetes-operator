@@ -443,6 +443,42 @@ const (
 	UpgradeModeSupervised UpgradeMode = "Supervised"
 )
 
+// VersionPolicy controls what the operator does when a lifecycle image change
+// moves to an older Superset release, or to a tag it can't compare.
+// +kubebuilder:validation:Enum=Allow;Warn;Block
+type VersionPolicy string
+
+const (
+	// VersionPolicyAllow runs lifecycle tasks on any image change, including a
+	// downgrade, without warning.
+	VersionPolicyAllow VersionPolicy = "Allow"
+	// VersionPolicyWarn runs lifecycle tasks on any image change and records a
+	// Warning event for a downgrade or a tag that can't be compared.
+	VersionPolicyWarn VersionPolicy = "Warn"
+	// VersionPolicyBlock waits in AwaitingApproval on a downgrade until the
+	// approval annotation matches the recorded upgrade token, and records a
+	// Warning event for a tag that can't be compared.
+	VersionPolicyBlock VersionPolicy = "Block"
+)
+
+// UpgradeDirection is how a lifecycle image change moves the Superset release.
+// +kubebuilder:validation:Enum=Upgrade;Downgrade;Same;Unknown
+type UpgradeDirection string
+
+const (
+	// UpgradeDirectionUpgrade means the new image is a later Superset release.
+	UpgradeDirectionUpgrade UpgradeDirection = "Upgrade"
+	// UpgradeDirectionDowngrade means the new image is an earlier Superset release.
+	UpgradeDirectionDowngrade UpgradeDirection = "Downgrade"
+	// UpgradeDirectionSame means both images are builds of the same Superset
+	// release, such as 6.0.0 and 6.0.0-py312.
+	UpgradeDirectionSame UpgradeDirection = "Same"
+	// UpgradeDirectionUnknown means the releases can't be compared: a tag isn't
+	// a Superset release (a commit SHA, latest, an unknown suffix), or the
+	// images come from different repositories.
+	UpgradeDirectionUnknown UpgradeDirection = "Unknown"
+)
+
 // LifecycleSpec defines lifecycle management configuration for database migrations
 // and application initialization tasks.
 // +kubebuilder:validation:XValidation:rule="!has(self.init) || !has(self.init.command) || size(self.init.command) == 0 || (!has(self.init.adminUser) && !has(self.init.loadExamples))",message="init.command is mutually exclusive with init.adminUser and init.loadExamples"
@@ -453,6 +489,18 @@ type LifecycleSpec struct {
 	// +optional
 	// +kubebuilder:default=Automatic
 	UpgradeMode *UpgradeMode `json:"upgradeMode,omitempty"`
+
+	// VersionPolicy controls what happens when the lifecycle image moves to an
+	// older Superset release. Allow runs migrate as for any image change; Warn
+	// does the same and records a Warning event; Block waits in
+	// AwaitingApproval until the approval annotation matches the recorded
+	// upgrade token. Superset has no supported down migration, so restore a
+	// database backup taken before the upgrade before approving a downgrade.
+	// Tags that can't be compared (commit SHAs, latest) are never blocked;
+	// Warn and Block record a Warning event for them.
+	// +optional
+	// +kubebuilder:default=Allow
+	VersionPolicy *VersionPolicy `json:"versionPolicy,omitempty"`
 
 	// Set to true to skip all lifecycle tasks entirely.
 	// +optional
@@ -1056,6 +1104,15 @@ type UpgradeContext struct {
 	// ToTag is the image tag being reconciled.
 	// +optional
 	ToTag string `json:"toTag,omitempty"`
+	// FromImage is the full image reference the change is compared from. The
+	// operator keeps comparing against it until the change settles, so the
+	// change's approval token stays the same while its tasks run.
+	// +optional
+	FromImage string `json:"fromImage,omitempty"`
+	// Direction is how the change moves the Superset release, as compared
+	// from the two image tags.
+	// +optional
+	Direction UpgradeDirection `json:"direction,omitempty"`
 	// ApprovalToken is the annotation value required to approve this exact upgrade transition.
 	// +optional
 	ApprovalToken string `json:"approvalToken,omitempty"`

@@ -224,6 +224,13 @@ func tagFromImageRef(ref string) string {
 	return ref
 }
 
+func repoFromImageRef(ref string) string {
+	if repo, _, ok := strings.CutLast(ref, ":"); ok {
+		return repo
+	}
+	return ref
+}
+
 func nowPtr() *metav1.Time {
 	now := metav1.Now()
 	return &now

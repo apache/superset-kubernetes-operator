@@ -847,6 +847,28 @@ func TestTagFromImageRef(t *testing.T) {
 	}
 }
 
+func TestRepoFromImageRef(t *testing.T) {
+	tests := []struct {
+		ref  string
+		want string
+	}{
+		{"apache/superset:4.1.0", "apache/superset"},
+		{"registry:5000/apache/superset:4.1.0", "registry:5000/apache/superset"},
+		{"localhost:5000/img:latest", "localhost:5000/img"},
+		{"registry.io/image", "registry.io/image"},
+		{"myimage:v2.0.0-rc1", "myimage"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.ref, func(t *testing.T) {
+			got := repoFromImageRef(tt.ref)
+			if got != tt.want {
+				t.Errorf("repoFromImageRef(%q) = %q, want %q", tt.ref, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTaskRequiresDrain_Defaults(t *testing.T) {
 	r := &SupersetReconciler{}
 
