@@ -19,7 +19,7 @@ set -euo pipefail
 # renovate: datasource=github-releases depName=helm/helm
 HELM_VERSION="${HELM_VERSION:-v4.3.3}"
 HELM_PLATFORM="${HELM_PLATFORM:-linux-amd64}"
-HELM_SHA256="${HELM_SHA256:-d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983}"
+HELM_SHA256="${HELM_SHA256:-6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656}"
 
 archive="helm-${HELM_VERSION}-${HELM_PLATFORM}.tar.gz"
 url="https://get.helm.sh/${archive}"
