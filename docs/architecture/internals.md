@@ -172,6 +172,7 @@ The operator sets reserved labels on parent-owned resources and NetworkPolicies 
 | `app.kubernetes.io/name` | `superset` | Application identity |
 | `app.kubernetes.io/component` | Component type (e.g., `web-server`) | Component type filtering |
 | `superset.apache.org/parent` | Parent Superset CR name | Parent-scoped discovery |
+| `superset.apache.org/import-job` | `true` | Import job label, used to help skip import jobs |
 
 These labels are set by the operator on every reconciliation and **cannot be overridden** — operator-managed labels are applied last, taking precedence over any existing values.
 

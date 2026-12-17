@@ -90,7 +90,9 @@ spec:
     seed:
       cronSchedule: "0 2 * * *"  # daily at 2 AM UTC
       source:
-        host: postgres-prod.db.svc
+        hostFrom:
+          name: prod-reader-connection
+          key: host
         database: superset_prod
         username: prod_reader
         passwordFrom:
@@ -518,7 +520,9 @@ spec:
         repository: my-registry/custom-tools
         tag: "v1"
       source:
-        host: postgres-prod.db.svc
+        hostFrom:
+          name: prod-reader-connection
+          key: host
         database: superset_prod
         username: prod_reader
         passwordFrom:

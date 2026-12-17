@@ -59,6 +59,11 @@ const (
 	LabelKeyInitInstance = "superset.apache.org/instance"
 )
 
+// LabelKeyImportJob marks asset-import Jobs and their Pods and runner
+// ConfigMaps (value "true") so lifecycle and drain logic can positively
+// identify and skip them instead of treating them as component workloads.
+const LabelKeyImportJob = "superset.apache.org/import-job"
+
 // Annotation keys.
 const (
 	AnnotationConfigChecksum = "superset.apache.org/config-checksum"
