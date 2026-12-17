@@ -158,6 +158,26 @@ func TestSupersetDatabaseReconcile(t *testing.T) {
 			t.Fatalf("steady-state Reconcile = (%+v, %v)", res, err)
 		}
 		requireAvailable(t, get(t, c).Status.Conditions, metav1.ConditionTrue, "Imported")
+
+		// Rotating a referenced Secret and advancing trigger requests another import.
+		before := get(t, c).Status.Checksum
+		rotated := get(t, c)
+		rotated.Spec.Trigger = new("credential-rotation-1")
+		if err := c.Update(ctx, rotated); err != nil { t.Fatal(err) }
+		if res, err = r.Reconcile(ctx, req); err != nil || res.RequeueAfter != importRequeueInterval {
+			t.Fatalf("Reconcile after trigger change = (%+v, %v)", res, err)
+		}
+		if res, err = r.Reconcile(ctx, req); err != nil || res.RequeueAfter != importRequeueInterval {
+			t.Fatalf("Reconcile to create rotated import = (%+v, %v)", res, err)
+		}
+		after := get(t, c)
+		job := &batchv1.Job{}
+		if err := c.Get(ctx, types.NamespacedName{Namespace: "default", Name: after.Status.JobName}, job); err != nil {
+			t.Fatal(err)
+		}
+		if after.Status.Checksum == before || job.Annotations["superset.apache.org/import-checksum"] != after.Status.Checksum {
+			t.Fatalf("trigger did not create a new import checksum: before %q, status %q, Job %q", before, after.Status.Checksum, job.Annotations["superset.apache.org/import-checksum"])
+		}
 	})
 
 	t.Run("counts a failed Job once and deletes it for retry", func(t *testing.T) {
