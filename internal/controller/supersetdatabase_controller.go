@@ -147,7 +147,9 @@ func (r *SupersetDatabaseReconciler) databaseConflict(ctx context.Context, curre
 	for i := range list.Items {
 		other := &list.Items[i]
 		if other.Name == current.Name || other.DeletionTimestamp != nil { continue }
-		if other.Spec.Name == current.Spec.Name || (current.Status.UUID != nil && other.Status.UUID != nil && *other.Status.UUID == *current.Status.UUID) { return true, nil }
+		sameDisplayName := other.Spec.Name == current.Spec.Name
+		sameUUID := current.Status.UUID != nil && other.Status.UUID != nil && *other.Status.UUID == *current.Status.UUID
+		if (sameDisplayName || sameUUID) && otherImportResourceWins(current, other) { return true, nil }
 	}
 	return false, nil
 }
