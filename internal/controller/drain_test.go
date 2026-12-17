@@ -385,7 +385,7 @@ func TestLifecycleChecksumsSurviveOperatorUpgrade(t *testing.T) {
 			Image: supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.0"},
 		},
 		Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{
-			Migrate: &supersetv1alpha1.TaskRefStatus{State: supersetv1alpha1.TaskStateComplete, Image: "apache/superset:6.0.0"},
+			Migrate: &supersetv1alpha1.TaskRefStatus{State: supersetv1alpha1.TaskStateComplete},
 			LastCompletedChecksums: map[string]string{
 				taskTypeMigrate: migrateChecksum,
 				taskTypeInit:    initChecksum,
