@@ -147,6 +147,41 @@ func conditionObserved(conditions []metav1.Condition, conditionType string, gene
 	return c != nil && c.ObservedGeneration == generation
 }
 
+// otherImportResourceWins determines whether other should own a duplicate
+// Superset asset instead of current. A current successful import takes
+// precedence so adding a duplicate cannot make the existing import
+// unavailable. If neither or both have a current successful import, creation
+// time and then name provide a stable tie-breaker.
+func otherImportResourceWins(current, other client.Object) bool {
+	currentImported := hasCurrentSuccessfulImport(current)
+	otherImported := hasCurrentSuccessfulImport(other)
+	if currentImported != otherImported {
+		return otherImported
+	}
+
+	currentCreated := current.GetCreationTimestamp()
+	otherCreated := other.GetCreationTimestamp()
+	if !currentCreated.Equal(&otherCreated) {
+		return otherCreated.Before(&currentCreated)
+	}
+	return other.GetName() > current.GetName()
+}
+
+func hasCurrentSuccessfulImport(obj client.Object) bool {
+	switch resource := obj.(type) {
+	case *supersetv1alpha1.SupersetDatabase:
+		return resource.Status.Checksum != "" && resource.Status.ObservedGeneration == resource.Generation &&
+			conditionTrue(resource.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable) &&
+			conditionObserved(resource.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable, resource.Generation)
+	case *supersetv1alpha1.SupersetDataset:
+		return resource.Status.Checksum != "" && resource.Status.ObservedGeneration == resource.Generation &&
+			conditionTrue(resource.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable) &&
+			conditionObserved(resource.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable, resource.Generation)
+	default:
+		return false
+	}
+}
+
 // persistUUIDIfMissing persists identity before any import Job is created.
 func persistUUIDIfMissing(ctx context.Context, c client.Client, child client.Object) (bool, error) {
 	var current *string

@@ -92,8 +92,8 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return finish(ctrl.Result{RequeueAfter: importRequeueInterval})
 	}
 	if added, err := persistUUIDIfMissing(ctx, r.Client, dataset); err != nil { return ctrl.Result{}, err } else if added { return ctrl.Result{Requeue: true}, nil }
-	if conflict, err := r.datasetConflict(ctx, dataset); err != nil { return ctrl.Result{}, err } else if conflict {
-		setAvailable(metav1.ConditionFalse, "Conflict", "Another SupersetDataset claims this table name or UUID")
+	if conflict, err := r.datasetConflict(ctx, dataset, database); err != nil { return ctrl.Result{}, err } else if conflict {
+		setAvailable(metav1.ConditionFalse, "Conflict", "Another SupersetDataset claims this database, catalog, schema, table, or UUID")
 		return finish(ctrl.Result{})
 	}
 	input, err := buildDatasetImportInput(dataset, database, parent.Parent, parent.URL)
@@ -154,15 +154,35 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 }
 
-func (r *SupersetDatasetReconciler) datasetConflict(ctx context.Context, current *supersetv1alpha1.SupersetDataset) (bool, error) {
+func (r *SupersetDatasetReconciler) datasetConflict(ctx context.Context, current *supersetv1alpha1.SupersetDataset, currentDatabase *supersetv1alpha1.SupersetDatabase) (bool, error) {
 	list := &supersetv1alpha1.SupersetDatasetList{}
 	if err := r.List(ctx, list, client.InNamespace(current.Namespace), client.MatchingFields{databaseSupersetIndex: current.Spec.SupersetRef.Name}); err != nil { return false, err }
 	for i := range list.Items {
 		other := &list.Items[i]
 		if other.Name == current.Name || other.DeletionTimestamp != nil { continue }
-		if other.Spec.TableName == current.Spec.TableName || (current.Status.UUID != nil && other.Status.UUID != nil && *other.Status.UUID == *current.Status.UUID) { return true, nil }
+		sameUUID := current.Status.UUID != nil && other.Status.UUID != nil && *other.Status.UUID == *current.Status.UUID
+		if sameUUID && otherImportResourceWins(current, other) { return true, nil }
+		sameTable := other.Spec.TableName == current.Spec.TableName &&
+			valueOrEmpty(other.Spec.Catalog) == valueOrEmpty(current.Spec.Catalog) &&
+			valueOrEmpty(other.Spec.Schema) == valueOrEmpty(current.Spec.Schema)
+		if !sameTable { continue }
+		otherDatabaseUUID, err := r.datasetDatabaseUUID(ctx, other, currentDatabase)
+		if err != nil { return false, err }
+		sameDatabase := currentDatabase.Status.UUID != nil && otherDatabaseUUID == *currentDatabase.Status.UUID
+		if sameDatabase && otherImportResourceWins(current, other) { return true, nil }
 	}
 	return false, nil
+}
+
+func (r *SupersetDatasetReconciler) datasetDatabaseUUID(ctx context.Context, dataset *supersetv1alpha1.SupersetDataset, currentDatabase *supersetv1alpha1.SupersetDatabase) (string, error) {
+	if dataset.Spec.DatabaseRef.Name == currentDatabase.Name { return valueOrEmpty(currentDatabase.Status.UUID), nil }
+	database := &supersetv1alpha1.SupersetDatabase{}
+	if err := r.Get(ctx, types.NamespacedName{Namespace: dataset.Namespace, Name: dataset.Spec.DatabaseRef.Name}, database); err != nil {
+		if apierrors.IsNotFound(err) { return "", nil }
+		return "", fmt.Errorf("get dataset's referenced SupersetDatabase %q: %w", dataset.Spec.DatabaseRef.Name, err)
+	}
+	if database.Spec.SupersetRef.Name != dataset.Spec.SupersetRef.Name { return "", nil }
+	return valueOrEmpty(database.Status.UUID), nil
 }
 
 func (r *SupersetDatasetReconciler) SetupWithManager(mgr ctrl.Manager) error {
