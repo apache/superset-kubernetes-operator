@@ -445,14 +445,17 @@ func (r *SupersetReconciler) checkUpgradeGates(
 		return false
 	}
 	if !imageChanged {
-		// No change is in flight. LastLifecycleImage only advances when the
-		// lifecycle settles, and settling clears the upgrade context, so a
-		// context still recorded here belongs to a change that was reverted
-		// before it ran. Drop it: otherwise status keeps reporting the
+		// LastLifecycleImage only advances when the lifecycle settles, and
+		// settling clears the upgrade context, so a context still recorded
+		// here belongs to a change that was reverted. Drop it only if it
+		// was still awaiting approval: otherwise status keeps reporting the
 		// abandoned change, and retrying that change later would match it and
-		// reuse its stale context.
-		if upgrade := superset.Status.Lifecycle.Upgrade; upgrade != nil {
-			log.Info("Image change reverted before it ran, clearing upgrade context",
+		// reuse its stale context. Once an upgrade has started, migrations
+		// may already have been applied, so keep the context until the
+		// lifecycle settles.
+		if upgrade := superset.Status.Lifecycle.Upgrade; upgrade != nil &&
+			superset.Status.Lifecycle.Phase == supersetv1alpha1.LifecyclePhaseAwaitingApproval {
+			log.Info("Image change cancelled before approval, clearing upgrade context",
 				"name", superset.Name, "from", upgrade.FromTag, "to", upgrade.ToTag)
 			superset.Status.Lifecycle.Upgrade = nil
 		}
