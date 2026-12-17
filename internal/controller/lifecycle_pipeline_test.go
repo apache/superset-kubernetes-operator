@@ -458,4 +458,41 @@ func TestCheckUpgradeGates(t *testing.T) {
 		assert.Equal(t, "2.0.0", s.Status.Lifecycle.Upgrade.FromTag)
 		assert.Equal(t, "3.0.0", s.Status.Lifecycle.Upgrade.ToTag)
 	})
+
+	// Setting the image back before a change runs leaves LastLifecycleImage
+	// equal to the current image, so imageChanged is false.
+	t.Run("cancelling a supervised upgrade before approval clears its upgrade context", func(t *testing.T) {
+		mode := supersetv1alpha1.UpgradeModeSupervised
+		s := &supersetv1alpha1.Superset{
+			Name: "test",
+			Spec: supersetv1alpha1.SupersetSpec{
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{UpgradeMode: &mode},
+			},
+			Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{}},
+		}
+
+		require.True(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.0.0"))
+		require.NotNil(t, s.Status.Lifecycle.Upgrade)
+
+		assert.False(t, r.checkUpgradeGates(ctx, s, false, "apache/superset:2.0.0", "apache/superset:2.0.0"))
+		assert.Nil(t, s.Status.Lifecycle.Upgrade)
+	})
+
+	// Once an upgrade has started, migrate may already have applied
+	// migrations, so reverting the image is not a clean cancellation.
+	t.Run("reverting an in-progress upgrade keeps its upgrade context", func(t *testing.T) {
+		s := &supersetv1alpha1.Superset{
+			Name:   "test",
+			Status: supersetv1alpha1.SupersetStatus{Lifecycle: &supersetv1alpha1.LifecycleStatus{}},
+		}
+
+		require.False(t, r.checkUpgradeGates(ctx, s, true, "apache/superset:2.0.0", "apache/superset:3.0.0"))
+		require.NotNil(t, s.Status.Lifecycle.Upgrade)
+		s.Status.Lifecycle.Phase = supersetv1alpha1.LifecyclePhaseMigrating
+
+		assert.False(t, r.checkUpgradeGates(ctx, s, false, "apache/superset:2.0.0", "apache/superset:2.0.0"))
+		require.NotNil(t, s.Status.Lifecycle.Upgrade)
+		assert.Equal(t, "2.0.0", s.Status.Lifecycle.Upgrade.FromTag)
+		assert.Equal(t, "3.0.0", s.Status.Lifecycle.Upgrade.ToTag)
+	})
 }
