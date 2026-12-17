@@ -1239,6 +1239,8 @@ Use `SupersetDatabase` and `SupersetDataset` resources to register database conn
 
 The API login and database credentials are Secret references. `SupersetDatabase` accepts either structured `connection` fields or `uriFrom` for a complete SQLAlchemy URI. Set `engine` explicitly with `uriFrom`. Plaintext passwords and URIs are not accepted. Dataset `tableName` is required; set `sql` as well when importing a virtual dataset.
 
+Changing Secret data behind an unchanged selector does not trigger an import. After rotating a database credential, change `spec.trigger` to a new opaque value to re-import the database with the updated Secret contents. The trigger is included in the database import checksum; Secret values remain unread by the operator.
+
 ```yaml
 apiVersion: superset.apache.org/v1alpha1
 kind: SupersetDatabase
