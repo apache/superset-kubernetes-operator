@@ -44,6 +44,7 @@ done
 }
 
 cp -R "$ROOT_DIR/docs" "$WORK_DIR/docs"
+cp -R "$ROOT_DIR/overrides" "$WORK_DIR/overrides"
 mkdir "$WORK_DIR/scripts"
 cp "$ROOT_DIR/scripts/run-docs-ci.sh" \
   "$ROOT_DIR/scripts/publish-docs.sh" \

@@ -22,6 +22,7 @@ on:
     tags: ["v*"]
     paths:
       - "docs/**"
+      - "overrides/**"
       - "zensical.toml"
       - "zensical-unversioned.toml"
       - "zensical-versioned.toml"
@@ -55,6 +56,7 @@ on:
     branches: [main]
     paths:
       - "docs/**"
+      - "overrides/**"
       - "zensical.toml"
       - "zensical-unversioned.toml"
       - "zensical-versioned.toml"

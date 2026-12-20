@@ -189,10 +189,9 @@
     if (link.dataset.versionPreference) {
       const root = resolveSiteRoot();
       savePreferredVersion(root, link.dataset.versionPreference);
-      // A shared page has no versioned twin: stay here and retarget its links.
+      // A shared page has no versioned twin; reload so its search index uses the new choice.
       if (!detectVersionSegment(root)) {
-        rewriteRootVersionLinks(root, link.dataset.versionPreference);
-        render(await versionsPromise);
+        window.location.reload();
         return;
       }
     }
