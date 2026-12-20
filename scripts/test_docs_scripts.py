@@ -27,7 +27,6 @@ import tomllib
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from urllib.parse import urlparse
 
 import docs_versions as dv
 import prepare_docs_links as phd
@@ -37,16 +36,25 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class DocsVersionsTest(unittest.TestCase):
-    def test_switcher_version_segments_match_manifest_rules(self):
-        source = (REPO_ROOT / "docs/javascripts/version-switcher.js").read_text()
-        match = re.search(r"const VERSION_SEGMENT = /(.+)/;", source)
-        self.assertIsNotNone(match, "version-switcher.js must define VERSION_SEGMENT")
-        switcher_pattern = re.compile(match.group(1))
+    def test_version_scripts_share_segment_rules_and_storage_prefix(self):
+        patterns = []
+        storage_prefixes = []
+        for name in ("version-switcher.js", "version-search.js"):
+            source = (REPO_ROOT / "docs/javascripts" / name).read_text()
+            match = re.search(r"const VERSION_SEGMENT = /(.+)/;", source)
+            self.assertIsNotNone(match, f"{name} must define VERSION_SEGMENT")
+            patterns.append(re.compile(match.group(1)))
+            storage = re.search(r'const (?:VERSION_)?STORAGE_PREFIX = "([^"]+)";', source)
+            self.assertIsNotNone(storage, f"{name} must define STORAGE_PREFIX")
+            storage_prefixes.append(storage.group(1))
+        self.assertEqual(patterns[0].pattern, patterns[1].pattern)
+        self.assertEqual(storage_prefixes[0], storage_prefixes[1])
 
         for segment in ("main", "latest", "0.3", "12.34", "0", "0.3.1", "v0.3", "0.x", "٠.٣"):
             with self.subTest(segment=segment):
                 python_accepts = segment in (dv.MAIN, dv.LATEST) or bool(dv.MINOR_RE.fullmatch(segment))
-                self.assertEqual(bool(switcher_pattern.fullmatch(segment)), python_accepts)
+                for pattern in patterns:
+                    self.assertEqual(bool(pattern.fullmatch(segment)), python_accepts)
 
     def test_latest_uses_numeric_not_lexicographic_order(self):
         entries = []
@@ -265,6 +273,17 @@ class DocumentationLinkPreparationTest(unittest.TestCase):
     def project_config(name: str) -> dict:
         with (REPO_ROOT / name).open("rb") as config_file:
             return tomllib.load(config_file)["project"]
+
+    def test_version_search_override_is_configured(self):
+        template = (REPO_ROOT / "overrides/main.html").read_text()
+        self.assertIn("{% block scripts %}", template)
+        self.assertLess(template.index("version-search.js"), template.index("{{ super() }}"))
+        for name in ("zensical-unversioned.toml", "zensical-versioned.toml"):
+            with self.subTest(config=name):
+                project = self.project_config(name)
+                self.assertEqual(project["theme"]["custom_dir"], "overrides")
+                extra = project.get("extra_javascript", [])
+                self.assertFalse(any("version-search" in str(item) for item in extra))
 
     @classmethod
     def excludes(cls, name: str) -> list[str]:
