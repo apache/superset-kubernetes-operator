@@ -21,8 +21,8 @@
 set -euo pipefail
 
 # renovate: datasource=github-release-attachments depName=mikefarah/yq
-YQ_VERSION="${YQ_VERSION:-v4.54.3}"
-YQ_SHA256="${YQ_SHA256:-129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973}"
+YQ_VERSION="${YQ_VERSION:-v4.55.1}"
+YQ_SHA256="${YQ_SHA256:-6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9}"
 YQ_PLATFORM="${YQ_PLATFORM:-linux_amd64}"
 
 asset="yq_${YQ_PLATFORM}"
