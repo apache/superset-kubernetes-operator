@@ -16,7 +16,13 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""Standard-library-only Superset asset import runner."""
+"""Standard-library-only Superset asset import runner.
+
+Imports run as a non-destructive PUT-first upsert: an asset that already
+exists in Superset is updated through its regular REST API (which never
+touches dataset columns/metrics), and only missing assets fall back to the
+import endpoint, posted with ``overwrite=false``.
+"""
 
 import http.cookiejar
 import io
@@ -42,12 +48,18 @@ class ImportFailure(Exception):
 
 
 def http_request(session, url, data=None, headers=None, method=None):
+    """Perform an HTTP request and return ``(status, body)``.
+
+    HTTP-level failures are reported through the returned status code so
+    callers can branch on it; only failures below the HTTP layer (DNS,
+    refused connections, timeouts) raise ImportFailure("connection_error").
+    """
     request = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
     try:
         with session.open(request, timeout=30) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
-        raise ImportFailure("http_error", exc.code) from None
+        return exc.code, exc.read()
     except Exception:
         raise ImportFailure("connection_error") from None
 
@@ -63,6 +75,200 @@ def multipart(fields, bundle):
     return boundary, body.getvalue()
 
 
+def get_json(session, url, headers):
+    """GET a JSON API resource; returns ``(status, parsed-body-or-None)``."""
+    status, body = http_request(session, url, headers=headers)
+    try:
+        return status, json.loads(body)
+    except ValueError:
+        return status, None
+
+
+def find_database_by_uuid(session, endpoint, headers, database_uuid):
+    """Return the numeric id of the database with ``database_uuid``, or None.
+
+    DatabaseRestApi has no uuid item-GET, so the uuid is resolved through the
+    list endpoint using the RISON filter the Superset UI itself sends:
+    ?q=(filters:!((col:uuid,opr:eq,value:'<uuid>'))). The list response rows
+    carry both ``id`` and ``uuid``.
+    """
+    query = urllib.parse.quote("(filters:!((col:uuid,opr:eq,value:'" + database_uuid + "')))")
+    status, payload = get_json(session, endpoint + "/api/v1/database/?q=" + query, headers)
+    if status != 200:
+        raise ImportFailure("http_error", status)
+    rows = (payload or {}).get("result") or []
+    if not rows:
+        return None
+    return rows[0]["id"]
+
+
+def maybe_refresh_dataset(session, endpoint, headers, asset_uuid):
+    """Refresh a dataset whose GET response shows an empty columns array.
+
+    A freshly sparse-imported dataset -- and one restored from soft delete by
+    the import, which arms the children sync and wipes columns -- starts
+    without TableColumn rows; the refresh repopulates columns and metrics
+    from the source database. Best effort by design: any non-200 refresh
+    outcome is a non-fatal warning and never fails the import.
+    """
+    status, payload = get_json(session, endpoint + "/api/v1/dataset/" + asset_uuid, headers)
+    if status != 200:
+        # A 404 here means an identity-collision no-op (a foreign dataset
+        # claimed the name); anything else just leaves the state unknown.
+        return
+    payload = payload or {}
+    dataset_id = payload.get("id")
+    result = payload.get("result") or {}
+    if dataset_id is None or result.get("columns") != []:
+        return
+    refresh_status, _ = http_request(
+        session,
+        endpoint + "/api/v1/dataset/" + str(dataset_id) + "/refresh",
+        headers=headers,
+        method="PUT",
+    )
+    if refresh_status != 200:
+        print("dataset refresh warning: HTTP " + str(refresh_status), file=sys.stderr)
+
+
+def import_bundle(session, endpoint, headers, fields, bundle):
+    """POST a zipped asset bundle to the import endpoint; returns the status."""
+    boundary, body = multipart(fields, bundle)
+    post_headers = dict(headers)
+    post_headers["Content-Type"] = "multipart/form-data; boundary=" + boundary
+    status, _ = http_request(session, endpoint + "/api/v1/assets/import/", body, post_headers, "POST")
+    return status
+
+
+def run_dataset(session, endpoint, headers, settings, asset_uuid, fields, bundle):
+    # The dataset always targets a database that must already exist: the
+    # sparse import bundle resolves database_uuid against it, and the PUT
+    # body pins it via database_id.
+    database_id = find_database_by_uuid(session, endpoint, headers, settings["database_uuid"])
+    if database_id is None:
+        print("target database not found: " + settings["database_uuid"], file=sys.stderr)
+        raise ValueError("target database not found: " + settings["database_uuid"])
+
+    status, payload = get_json(session, endpoint + "/api/v1/dataset/" + asset_uuid, headers)
+    if status == 200:
+        # Update path: PUT only rewrites the submitted fields (plain setattr
+        # loop), so existing columns/metrics -- and the charts bound to them --
+        # are left untouched. UpdateDatasetCommand honors database_id: it pops
+        # the key, resolves the Database model, and setattr()s it back onto
+        # the dataset (superset/commands/dataset/update.py), so sending it
+        # also performs a rebind when the target database differs.
+        dataset_id = (payload or {}).get("id")
+        result = (payload or {}).get("result") or {}
+        if dataset_id is None:
+            raise ValueError("dataset response is missing an id")
+        body = {"table_name": settings["table_name"], "database_id": database_id}
+        for key in ("sql", "schema", "catalog", "extra"):
+            if key in settings:
+                body[key] = settings[key]
+        # always_filter_main_dttm has load_default=False in DatasetPutSchema:
+        # omitting it would force False onto the dataset, so echo the stored
+        # value back whenever the GET response exposes it.
+        if "always_filter_main_dttm" in result:
+            body["always_filter_main_dttm"] = result["always_filter_main_dttm"]
+        put_headers = dict(headers)
+        put_headers["Content-Type"] = "application/json"
+        put_status, _ = http_request(
+            session,
+            endpoint + "/api/v1/dataset/" + str(dataset_id),
+            json.dumps(body).encode(),
+            put_headers,
+            "PUT",
+        )
+        if put_status != 200:
+            raise ImportFailure("http_error", put_status)
+        # A dataset left with zero columns (e.g. wrecked by a destructive
+        # import) is healed by the refresh; populated datasets skip it.
+        maybe_refresh_dataset(session, endpoint, headers, asset_uuid)
+        print("dataset updated: " + asset_uuid)
+        return
+    if status != 404:
+        raise ImportFailure("http_error", status)
+
+    # Create path: the bundle's UUID was just verified to be absent, so
+    # overwrite=false cannot clobber an existing asset. The import returns
+    # 200 either because the dataset was created or because an identity
+    # match (same name, different UUID) was silently returned unchanged.
+    post_status = import_bundle(session, endpoint, headers, fields, bundle)
+    if post_status != 200:
+        raise ImportFailure("http_error", post_status)
+    # Re-probe: a fresh sparse import creates the dataset with zero columns
+    # and the refresh repopulates them; a 404 re-probe (identity collision)
+    # skips the refresh and still reports success.
+    maybe_refresh_dataset(session, endpoint, headers, asset_uuid)
+    print("dataset imported: " + asset_uuid)
+
+
+def run_database(session, endpoint, headers, settings, asset_uuid, fields, bundle, real_uri, encrypted_extra_secrets):
+    database_id = find_database_by_uuid(session, endpoint, headers, asset_uuid)
+    if database_id is not None:
+        # Update path: PUT the fields this CR manages with their real values.
+        # Omitted keys preserve what the UI (or a previous import) stored --
+        # most importantly ``extra``, whose UI-edited content is preserved by
+        # not sending it at all.
+        uri = real_uri
+        if not uri:
+            engine = settings.get("engine", "")
+            host = os.environ.get("DB_HOST", settings.get("host", ""))
+            port = os.environ.get("DB_PORT", settings.get("port", ""))
+            database = os.environ.get("DB_NAME", settings.get("database", ""))
+            user = os.environ.get("DB_USERNAME", settings.get("username", ""))
+            real_password = os.environ.get("DB_PASSWORD", "")
+            authority = urllib.parse.quote(user, safe="")
+            if real_password:
+                # The password must ride in the URI (percent-encoded) so
+                # set_sqlalchemy_uri stores it; a URI without a password
+                # component would silently wipe the stored credential.
+                authority += ":" + urllib.parse.quote(real_password, safe="")
+            if authority:
+                authority += "@"
+            authority += host + ((":" + port) if port else "")
+            uri = engine + "://" + authority + (("/" + urllib.parse.quote(database, safe="")) if database else "")
+        body = {"database_name": settings["name"], "sqlalchemy_uri": uri}
+        for key in ("allow_dml", "allow_file_upload", "expose_in_sqllab", "impersonate_user"):
+            if key in settings:
+                body[key] = settings[key] == "true"
+        if encrypted_extra_secrets:
+            # Real values pass through the mask-unmask merge untouched, so
+            # they are sent verbatim (masked_encrypted_extra is a JSON
+            # string); omitted entirely when there are none.
+            body["masked_encrypted_extra"] = json.dumps(encrypted_extra_secrets)
+        ssh_tunnel = os.environ.get("SSH_TUNNEL")
+        if ssh_tunnel:
+            tunnel = json.loads(ssh_tunnel)
+            for env, key in (("SSH_TUNNEL_PASSWORD", "password"),
+                             ("SSH_TUNNEL_PRIVATE_KEY", "private_key"),
+                             ("SSH_TUNNEL_PRIVATE_KEY_PASSWORD", "private_key_password")):
+                value = os.environ.get(env)
+                if value:
+                    tunnel[key] = value
+            body["ssh_tunnel"] = tunnel
+        put_headers = dict(headers)
+        put_headers["Content-Type"] = "application/json"
+        put_status, _ = http_request(
+            session,
+            endpoint + "/api/v1/database/" + str(database_id),
+            json.dumps(body).encode(),
+            put_headers,
+            "PUT",
+        )
+        if put_status != 200:
+            raise ImportFailure("http_error", put_status)
+        print("database updated: " + asset_uuid)
+        return
+
+    # Create path: the bundle's UUID was just verified to be absent, so
+    # overwrite=false cannot clobber an existing database.
+    post_status = import_bundle(session, endpoint, headers, fields, bundle)
+    if post_status != 200:
+        raise ImportFailure("http_error", post_status)
+    print("database imported: " + asset_uuid)
+
+
 def run():
     settings = json.loads(os.environ["SUPERSET_IMPORT_SETTINGS"])
     username = os.environ["SUPERSET_USERNAME"]
@@ -74,11 +280,13 @@ def run():
     asset = {"version": "1.0.0", "uuid": asset_uuid}
     passwords = {}
     ssh_passwords, ssh_keys, ssh_key_passwords, encrypted_extra_secrets = {}, {}, {}, {}
+    real_uri = ""
 
     if kind == "database":
         asset_path = "databases/" + asset_uuid + ".yaml"
         uri = os.environ.get("DATABASE_URI", "")
         if uri:
+            real_uri = uri  # sent verbatim on the PUT update path
             parsed = urllib.parse.urlsplit(uri)
             real_password = urllib.parse.unquote(parsed.password or "")
             host = parsed.hostname or ""
@@ -147,13 +355,18 @@ def run():
 
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
     login = json.dumps({"username": username, "password": password, "provider": "db", "refresh": True}).encode()
-    _, body = http_request(opener, endpoint + "/api/v1/security/login", login, {"Content-Type": "application/json"})
+    login_status, body = http_request(opener, endpoint + "/api/v1/security/login", login, {"Content-Type": "application/json"})
+    if login_status != 200:
+        raise ImportFailure("http_error", login_status)
     token = json.loads(body)["access_token"]
     headers = {"Authorization": "Bearer " + token}
-    _, body = http_request(opener, endpoint + "/api/v1/security/csrf_token/", headers=headers)
+    csrf_status, body = http_request(opener, endpoint + "/api/v1/security/csrf_token/", headers=headers)
+    if csrf_status != 200:
+        raise ImportFailure("http_error", csrf_status)
     csrf = json.loads(body)["result"]
+    headers.update({"X-CSRFToken": csrf, "Referer": endpoint + "/"})
     fields = {
-        "overwrite": "true",
+        "overwrite": "false",
         "passwords": json.dumps(passwords),
         "ssh_tunnel_passwords": json.dumps(ssh_passwords),
         "ssh_tunnel_private_keys": json.dumps(ssh_keys),
@@ -164,11 +377,10 @@ def run():
         # Sparse mode resolves database_uuid against databases that already
         # exist in Superset instead of only those in this bundle.
         fields["sparse"] = "true"
-    boundary, body = multipart(fields, bundle_io.getvalue())
-    headers.update({"Content-Type": "multipart/form-data; boundary=" + boundary,
-                    "X-CSRFToken": csrf, "Referer": endpoint + "/"})
-    http_request(opener, endpoint + "/api/v1/assets/import/", body, headers, "POST")
-    print(kind + " imported: " + asset_uuid)
+        run_dataset(opener, endpoint, headers, settings, asset_uuid, fields, bundle_io.getvalue())
+    else:
+        run_database(opener, endpoint, headers, settings, asset_uuid, fields,
+                     bundle_io.getvalue(), real_uri, encrypted_extra_secrets)
 
 
 if __name__ == "__main__":

@@ -309,4 +309,4 @@ Revert to the default once you're done — V(2) is verbose.
 - [Configuration](configuration.md) — full configuration reference
 - [Lifecycle](lifecycle.md) — database migration and upgrade management
 - [Networking & Monitoring](networking-and-monitoring.md) — Gateway API, Ingress, ServiceMonitor
-- [Architecture](../architecture/overview.md) — how the single-CRD design works
+- [Architecture](../architecture/overview.md) — how the Superset Operator works

@@ -25,8 +25,8 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
-	"k8s.io/apimachinery/pkg/api/meta"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -56,11 +56,15 @@ type SupersetDatasetReconciler struct {
 func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	dataset := &supersetv1alpha1.SupersetDataset{}
 	if err := r.Get(ctx, req.NamespacedName, dataset); err != nil {
-		if apierrors.IsNotFound(err) { return ctrl.Result{}, nil }
+		if apierrors.IsNotFound(err) {
+			return ctrl.Result{}, nil
+		}
 		return ctrl.Result{}, err
 	}
 	original := dataset.DeepCopy()
-	if dataset.DeletionTimestamp != nil { return ctrl.Result{}, nil }
+	if dataset.DeletionTimestamp != nil {
+		return ctrl.Result{}, nil
+	}
 	setAvailable := func(status metav1.ConditionStatus, reason, message string) {
 		setCondition(&dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable, status, reason, message, dataset.Generation)
 	}
@@ -70,7 +74,9 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	}
 
 	parent, waitReason, err := checkParentReady(ctx, r.Client, dataset, &dataset.Spec.SupersetRef)
-	if err != nil { return ctrl.Result{}, err }
+	if err != nil {
+		return ctrl.Result{}, err
+	}
 	if waitReason != "" {
 		setAvailable(metav1.ConditionFalse, waitReason, "Waiting for the referenced Superset to be ready")
 		return finish(ctrl.Result{RequeueAfter: importRequeueInterval})
@@ -91,8 +97,14 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		setAvailable(metav1.ConditionFalse, "DatabaseUnavailable", "Waiting for the referenced database import to complete")
 		return finish(ctrl.Result{RequeueAfter: importRequeueInterval})
 	}
-	if added, err := persistUUIDIfMissing(ctx, r.Client, dataset); err != nil { return ctrl.Result{}, err } else if added { return ctrl.Result{Requeue: true}, nil }
-	if conflict, err := r.datasetConflict(ctx, dataset, database); err != nil { return ctrl.Result{}, err } else if conflict {
+	if added, err := persistUUIDIfMissing(ctx, r.Client, dataset); err != nil {
+		return ctrl.Result{}, err
+	} else if added {
+		return ctrl.Result{Requeue: true}, nil
+	}
+	if conflict, err := r.datasetConflict(ctx, dataset, database); err != nil {
+		return ctrl.Result{}, err
+	} else if conflict {
 		setAvailable(metav1.ConditionFalse, "Conflict", "Another SupersetDataset claims this database, catalog, schema, table, or UUID")
 		return finish(ctrl.Result{})
 	}
@@ -101,25 +113,37 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		setAvailable(metav1.ConditionFalse, "InvalidSpec", err.Error())
 		return finish(ctrl.Result{})
 	}
+	// Re-import is driven by the child spec, its stable UUID, the parent
+	// name, the runner script, and the referenced database's UUID and
+	// checksum (the cascade vector). Parent generation and the
+	// web-server image are deliberately excluded so parent edits and
+	// image upgrades do not re-import (and overwrite) already imported
+	// assets.
 	checksum := importChecksum(struct {
-		Spec any
+		Spec                                 any
 		UUID, DatabaseUUID, DatabaseChecksum string
-		Parent types.NamespacedName
-		ParentGeneration int64
-		Image, Version, Script string
-	}{dataset.Spec, *dataset.Status.UUID, *database.Status.UUID, database.Status.Checksum, types.NamespacedName{Namespace: parent.Parent.Namespace, Name: parent.Parent.Name}, parent.Parent.Generation, input.Image, input.Version, ImportRunnerScript})
+		Parent                               types.NamespacedName
+		Script                               string
+	}{dataset.Spec, *dataset.Status.UUID, *database.Status.UUID, database.Status.Checksum, types.NamespacedName{Namespace: parent.Parent.Namespace, Name: parent.Parent.Name}, ImportRunnerScript})
 	if dataset.Status.Checksum == checksum && dataset.Status.ObservedGeneration == dataset.Generation && conditionTrue(dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable) {
 		setAvailable(metav1.ConditionTrue, "Imported", "Dataset is registered in Superset")
 		return finish(ctrl.Result{})
 	}
-	if dataset.Status.Checksum != "" && dataset.Status.Checksum != checksum { dataset.Status.RetryCount = 0 }
+	if dataset.Status.Checksum != "" && dataset.Status.Checksum != checksum {
+		dataset.Status.RetryCount = 0
+	}
 	if dataset.Status.RetryCount >= maxImportRetries {
 		setAvailable(metav1.ConditionFalse, "RetriesExhausted", "Import retries exhausted; change the spec to retry")
 		return finish(ctrl.Result{})
 	}
 	job, state, err := ensureImportJob(ctx, r.Client, r.Scheme, importJobConfig{Image: input.Image, Child: dataset, ParentName: parent.Parent.Name, Kind: "Dataset", Checksum: checksum, Settings: input.Settings, Secrets: input.Secrets})
-	if err != nil { return ctrl.Result{}, err }
-	if job != nil { dataset.Status.JobName = job.Name; dataset.Status.JobUID = string(job.UID) }
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if job != nil {
+		dataset.Status.JobName = job.Name
+		dataset.Status.JobUID = string(job.UID)
+	}
 	dataset.Status.Checksum = checksum
 	switch state {
 	case importJobSucceeded:
@@ -137,13 +161,19 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 	case importJobFailed:
 		previousAvailable := meta.FindStatusCondition(dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable)
 		failureRecorded := previousAvailable != nil && previousAvailable.Reason == "ImportFailed" && job != nil && dataset.Status.JobUID == string(job.UID)
-		if !failureRecorded { dataset.Status.RetryCount++ }
+		if !failureRecorded {
+			dataset.Status.RetryCount++
+		}
 		setAvailable(metav1.ConditionFalse, "ImportFailed", fmt.Sprintf("Import Job failed (attempt %d of %d)", dataset.Status.RetryCount, maxImportRetries))
 		dataset.Status.ObservedGeneration = dataset.Generation
-		if err := patchStatusIfChanged(ctx, r.Client, dataset, original, original.Status, dataset.Status); err != nil { return ctrl.Result{}, err }
+		if err := patchStatusIfChanged(ctx, r.Client, dataset, original, original.Status, dataset.Status); err != nil {
+			return ctrl.Result{}, err
+		}
 		if dataset.Status.RetryCount < maxImportRetries && job != nil {
 			policy := metav1.DeletePropagationForeground
-			if err := r.Delete(ctx, job, client.PropagationPolicy(policy)); err != nil && !apierrors.IsNotFound(err) { return ctrl.Result{}, fmt.Errorf("delete failed import Job before retry: %w", err) }
+			if err := r.Delete(ctx, job, client.PropagationPolicy(policy)); err != nil && !apierrors.IsNotFound(err) {
+				return ctrl.Result{}, fmt.Errorf("delete failed import Job before retry: %w", err)
+			}
 		}
 		return ctrl.Result{RequeueAfter: importRequeueInterval}, nil
 	case importJobCreated, importJobPending, importJobRunning, importJobStale:
@@ -156,32 +186,50 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 
 func (r *SupersetDatasetReconciler) datasetConflict(ctx context.Context, current *supersetv1alpha1.SupersetDataset, currentDatabase *supersetv1alpha1.SupersetDatabase) (bool, error) {
 	list := &supersetv1alpha1.SupersetDatasetList{}
-	if err := r.List(ctx, list, client.InNamespace(current.Namespace), client.MatchingFields{databaseSupersetIndex: current.Spec.SupersetRef.Name}); err != nil { return false, err }
+	if err := r.List(ctx, list, client.InNamespace(current.Namespace), client.MatchingFields{databaseSupersetIndex: current.Spec.SupersetRef.Name}); err != nil {
+		return false, err
+	}
 	for i := range list.Items {
 		other := &list.Items[i]
-		if other.Name == current.Name || other.DeletionTimestamp != nil { continue }
+		if other.Name == current.Name || other.DeletionTimestamp != nil {
+			continue
+		}
 		sameUUID := current.Status.UUID != nil && other.Status.UUID != nil && *other.Status.UUID == *current.Status.UUID
-		if sameUUID && otherImportResourceWins(current, other) { return true, nil }
+		if sameUUID && otherImportResourceWins(current, other) {
+			return true, nil
+		}
 		sameTable := other.Spec.TableName == current.Spec.TableName &&
 			valueOrEmpty(other.Spec.Catalog) == valueOrEmpty(current.Spec.Catalog) &&
 			valueOrEmpty(other.Spec.Schema) == valueOrEmpty(current.Spec.Schema)
-		if !sameTable { continue }
+		if !sameTable {
+			continue
+		}
 		otherDatabaseUUID, err := r.datasetDatabaseUUID(ctx, other, currentDatabase)
-		if err != nil { return false, err }
+		if err != nil {
+			return false, err
+		}
 		sameDatabase := currentDatabase.Status.UUID != nil && otherDatabaseUUID == *currentDatabase.Status.UUID
-		if sameDatabase && otherImportResourceWins(current, other) { return true, nil }
+		if sameDatabase && otherImportResourceWins(current, other) {
+			return true, nil
+		}
 	}
 	return false, nil
 }
 
 func (r *SupersetDatasetReconciler) datasetDatabaseUUID(ctx context.Context, dataset *supersetv1alpha1.SupersetDataset, currentDatabase *supersetv1alpha1.SupersetDatabase) (string, error) {
-	if dataset.Spec.DatabaseRef.Name == currentDatabase.Name { return valueOrEmpty(currentDatabase.Status.UUID), nil }
+	if dataset.Spec.DatabaseRef.Name == currentDatabase.Name {
+		return valueOrEmpty(currentDatabase.Status.UUID), nil
+	}
 	database := &supersetv1alpha1.SupersetDatabase{}
 	if err := r.Get(ctx, types.NamespacedName{Namespace: dataset.Namespace, Name: dataset.Spec.DatabaseRef.Name}, database); err != nil {
-		if apierrors.IsNotFound(err) { return "", nil }
+		if apierrors.IsNotFound(err) {
+			return "", nil
+		}
 		return "", fmt.Errorf("get dataset's referenced SupersetDatabase %q: %w", dataset.Spec.DatabaseRef.Name, err)
 	}
-	if database.Spec.SupersetRef.Name != dataset.Spec.SupersetRef.Name { return "", nil }
+	if database.Spec.SupersetRef.Name != dataset.Spec.SupersetRef.Name {
+		return "", nil
+	}
 	return valueOrEmpty(database.Status.UUID), nil
 }
 
@@ -189,16 +237,24 @@ func (r *SupersetDatasetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	index := mgr.GetFieldIndexer()
 	if err := index.IndexField(context.Background(), &supersetv1alpha1.SupersetDataset{}, databaseSupersetIndex, func(obj client.Object) []string {
 		return []string{obj.(*supersetv1alpha1.SupersetDataset).Spec.SupersetRef.Name}
-	}); err != nil { return err }
+	}); err != nil {
+		return err
+	}
 	if err := index.IndexField(context.Background(), &supersetv1alpha1.SupersetDataset{}, databaseReferenceIndex, func(obj client.Object) []string {
 		return []string{obj.(*supersetv1alpha1.SupersetDataset).Spec.DatabaseRef.Name}
-	}); err != nil { return err }
+	}); err != nil {
+		return err
+	}
 	mapChildren := func(indexField string) handler.MapFunc {
 		return func(ctx context.Context, obj client.Object) []reconcile.Request {
 			list := &supersetv1alpha1.SupersetDatasetList{}
-			if err := r.List(ctx, list, client.InNamespace(obj.GetNamespace()), client.MatchingFields{indexField: obj.GetName()}); err != nil { return nil }
+			if err := r.List(ctx, list, client.InNamespace(obj.GetNamespace()), client.MatchingFields{indexField: obj.GetName()}); err != nil {
+				return nil
+			}
 			requests := make([]reconcile.Request, 0, len(list.Items))
-			for i := range list.Items { requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: list.Items[i].Namespace, Name: list.Items[i].Name}}) }
+			for i := range list.Items {
+				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: list.Items[i].Namespace, Name: list.Items[i].Name}})
+			}
 			return requests
 		}
 	}

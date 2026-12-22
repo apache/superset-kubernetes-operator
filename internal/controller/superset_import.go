@@ -24,6 +24,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -123,9 +124,17 @@ func buildDatabaseImportInput(database *supersetv1alpha1.SupersetDatabase, paren
 func supersetVersionAtLeast(version string, major, minor int) bool {
 	version = strings.TrimPrefix(version, "v")
 	parts := strings.SplitN(version, ".", 3)
-	if len(parts) < 2 { return false }
-	gotMajor, err := strconv.Atoi(parts[0]); if err != nil { return false }
-	gotMinor, err := strconv.Atoi(strings.TrimRightFunc(parts[1], func(r rune) bool { return r < '0' || r > '9' })); if err != nil { return false }
+	if len(parts) < 2 {
+		return false
+	}
+	gotMajor, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return false
+	}
+	gotMinor, err := strconv.Atoi(strings.TrimRightFunc(parts[1], func(r rune) bool { return !unicode.IsDigit(r) }))
+	if err != nil {
+		return false
+	}
 	return gotMajor > major || (gotMajor == major && gotMinor >= minor)
 }
 

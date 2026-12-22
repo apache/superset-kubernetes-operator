@@ -84,10 +84,10 @@ type SupersetDatasetStatus struct {
 // +kubebuilder:printcolumn:name="Available",type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
 // SupersetDataset describes a dataset asset managed in Superset.
 type SupersetDataset struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec SupersetDatasetSpec `json:"spec,omitempty"`
-	Status SupersetDatasetStatus `json:"status,omitempty"`
+	Spec              SupersetDatasetSpec   `json:"spec,omitempty"`
+	Status            SupersetDatasetStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -95,5 +95,5 @@ type SupersetDataset struct {
 type SupersetDatasetList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items []SupersetDataset `json:"items"`
+	Items           []SupersetDataset `json:"items"`
 }

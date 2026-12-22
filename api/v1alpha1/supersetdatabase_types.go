@@ -94,16 +94,16 @@ type DatabaseConnectionSpec struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.connection) || (has(self.connection.host) || has(self.connection.hostFrom))",message="structured connection requires host or hostFrom"
 // +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || !has(self.connection)",message="uriFrom and connection are mutually exclusive"
 // +kubebuilder:validation:XValidation:rule="!has(self.connection) || !has(self.connection.password)",message="plaintext database password is not allowed; use passwordFrom"
-// +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || (self.uriFrom.name != '' && self.uriFrom.key != '')",message="uriFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.hostFrom) || (self.connection.hostFrom.name != '' && self.connection.hostFrom.key != ''))",message="hostFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.portFrom) || (self.connection.portFrom.name != '' && self.connection.portFrom.key != ''))",message="portFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.databaseFrom) || (self.connection.databaseFrom.name != '' && self.connection.databaseFrom.key != ''))",message="databaseFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.usernameFrom) || (self.connection.usernameFrom.name != '' && self.connection.usernameFrom.key != ''))",message="usernameFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.passwordFrom) || (self.connection.passwordFrom.name != '' && self.connection.passwordFrom.key != ''))",message="passwordFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelFrom) || (self.sshTunnelFrom.name != '' && self.sshTunnelFrom.key != '')",message="sshTunnelFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPasswordFrom) || (self.sshTunnelPasswordFrom.name != '' && self.sshTunnelPasswordFrom.key != '')",message="sshTunnelPasswordFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyFrom) || (self.sshTunnelPrivateKeyFrom.name != '' && self.sshTunnelPrivateKeyFrom.key != '')",message="sshTunnelPrivateKeyFrom Secret name and key must be non-empty"
-// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyPasswordFrom) || (self.sshTunnelPrivateKeyPasswordFrom.name != '' && self.sshTunnelPrivateKeyPasswordFrom.key != '')",message="sshTunnelPrivateKeyPasswordFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.uriFrom) || (self.uriFrom.name != \"\" && self.uriFrom.key != \"\")",message="uriFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.hostFrom) || (self.connection.hostFrom.name != \"\" && self.connection.hostFrom.key != \"\"))",message="hostFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.portFrom) || (self.connection.portFrom.name != \"\" && self.connection.portFrom.key != \"\"))",message="portFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.databaseFrom) || (self.connection.databaseFrom.name != \"\" && self.connection.databaseFrom.key != \"\"))",message="databaseFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.usernameFrom) || (self.connection.usernameFrom.name != \"\" && self.connection.usernameFrom.key != \"\"))",message="usernameFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.connection) || (!has(self.connection.passwordFrom) || (self.connection.passwordFrom.name != \"\" && self.connection.passwordFrom.key != \"\"))",message="passwordFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelFrom) || (self.sshTunnelFrom.name != \"\" && self.sshTunnelFrom.key != \"\")",message="sshTunnelFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPasswordFrom) || (self.sshTunnelPasswordFrom.name != \"\" && self.sshTunnelPasswordFrom.key != \"\")",message="sshTunnelPasswordFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyFrom) || (self.sshTunnelPrivateKeyFrom.name != \"\" && self.sshTunnelPrivateKeyFrom.key != \"\")",message="sshTunnelPrivateKeyFrom Secret name and key must be non-empty"
+// +kubebuilder:validation:XValidation:rule="!has(self.sshTunnelPrivateKeyPasswordFrom) || (self.sshTunnelPrivateKeyPasswordFrom.name != \"\" && self.sshTunnelPrivateKeyPasswordFrom.key != \"\")",message="sshTunnelPrivateKeyPasswordFrom Secret name and key must be non-empty"
 type SupersetDatabaseSpec struct {
 	// SupersetRef identifies the Superset instance that receives this database.
 	SupersetRef SupersetRef `json:"supersetRef"`
@@ -192,10 +192,10 @@ type SupersetDatabaseStatus struct {
 // +kubebuilder:printcolumn:name="Available",type=string,JSONPath=`.status.conditions[?(@.type=="Available")].status`
 // SupersetDatabase describes a database asset managed in a Superset instance.
 type SupersetDatabase struct {
-	metav1.TypeMeta `json:",inline"`
+	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`
-	Spec SupersetDatabaseSpec `json:"spec,omitempty"`
-	Status SupersetDatabaseStatus `json:"status,omitempty"`
+	Spec              SupersetDatabaseSpec   `json:"spec,omitempty"`
+	Status            SupersetDatabaseStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -203,5 +203,5 @@ type SupersetDatabase struct {
 type SupersetDatabaseList struct {
 	metav1.TypeMeta `json:",inline"`
 	metav1.ListMeta `json:"metadata,omitempty"`
-	Items []SupersetDatabase `json:"items"`
+	Items           []SupersetDatabase `json:"items"`
 }

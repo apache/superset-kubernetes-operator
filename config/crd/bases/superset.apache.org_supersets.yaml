@@ -8141,8 +8141,8 @@ spec:
                     type: object
                     x-kubernetes-validations:
                     - message: nodePort is only valid when type is NodePort or LoadBalancer
-                      rule: '!has(self.nodePort) || self.type == ''NodePort'' || self.type
-                        == ''LoadBalancer'''
+                      rule: '!has(self.nodePort) || self.type == "NodePort" || self.type
+                        == "LoadBalancer"'
                 type: object
               celeryWorker:
                 properties:
@@ -8475,10 +8475,10 @@ spec:
                     x-kubernetes-validations:
                     - message: maxTasksPerChild only applies to pool=prefork
                       rule: (!has(self.maxTasksPerChild) || self.maxTasksPerChild
-                        == 0) || !has(self.pool) || self.pool == 'prefork'
+                        == 0) || !has(self.pool) || self.pool == "prefork"
                     - message: maxMemoryPerChild only applies to pool=prefork
                       rule: (!has(self.maxMemoryPerChild) || self.maxMemoryPerChild
-                        == 0) || !has(self.pool) || self.pool == 'prefork'
+                        == 0) || !has(self.pool) || self.pool == "prefork"
                   config:
                     type: string
                   deploymentTemplate:
@@ -27749,8 +27749,8 @@ spec:
                     type: object
                     x-kubernetes-validations:
                     - message: nodePort is only valid when type is NodePort or LoadBalancer
-                      rule: '!has(self.nodePort) || self.type == ''NodePort'' || self.type
-                        == ''LoadBalancer'''
+                      rule: '!has(self.nodePort) || self.type == "NodePort" || self.type
+                        == "LoadBalancer"'
                   sqlaEngineOptions:
                     properties:
                       maxOverflow:
@@ -32572,7 +32572,7 @@ spec:
                     x-kubernetes-validations:
                     - message: threads > 1 requires workerClass=gthread
                       rule: '!has(self.threads) || self.threads <= 1 || !has(self.workerClass)
-                        || self.workerClass == ''gthread'''
+                        || self.workerClass == "gthread"'
                   image:
                     properties:
                       pullPolicy:
@@ -36304,8 +36304,8 @@ spec:
                     type: object
                     x-kubernetes-validations:
                     - message: nodePort is only valid when type is NodePort or LoadBalancer
-                      rule: '!has(self.nodePort) || self.type == ''NodePort'' || self.type
-                        == ''LoadBalancer'''
+                      rule: '!has(self.nodePort) || self.type == "NodePort" || self.type
+                        == "LoadBalancer"'
                   sqlaEngineOptions:
                     properties:
                       maxOverflow:
@@ -40399,8 +40399,8 @@ spec:
                     type: object
                     x-kubernetes-validations:
                     - message: nodePort is only valid when type is NodePort or LoadBalancer
-                      rule: '!has(self.nodePort) || self.type == ''NodePort'' || self.type
-                        == ''LoadBalancer'''
+                      rule: '!has(self.nodePort) || self.type == "NodePort" || self.type
+                        == "LoadBalancer"'
                 type: object
                 x-kubernetes-validations:
                 - message: 'websocketServer.image.repository is required: the default
@@ -40419,32 +40419,32 @@ spec:
               rule: has(self.secretKey) != has(self.secretKeyFrom)
             - message: secretKey is only allowed when environment is Development;
                 use secretKeyFrom in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.secretKey)
             - message: metastore.uri is only allowed when environment is Development;
                 use metastore.uriFrom in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.metastore) || !has(self.metastore.uri)
             - message: metastore.password is only allowed when environment is Development;
                 use metastore.passwordFrom in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.metastore) || !has(self.metastore.password)
             - message: valkey.password is only allowed when environment is Development;
                 use valkey.passwordFrom in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.valkey) || !has(self.valkey.password)
             - message: lifecycle.init.adminUser is only allowed when environment is
                 Development
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.lifecycle) || !has(self.lifecycle.init) || !has(self.lifecycle.init.adminUser)
             - message: lifecycle.init.loadExamples is only allowed when environment
                 is Development
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.lifecycle) || !has(self.lifecycle.init) || !has(self.lifecycle.init.loadExamples)
             - message: websocketServer.config is only allowed when environment is
                 Development; use websocketServer.configFrom to reference a Secret
                 in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.websocketServer) || !has(self.websocketServer.config)
             - message: spec.networking.ingress requires spec.webServer to be set (it
                 provides the catch-all '/' route; other components are routed by path)
@@ -40460,12 +40460,12 @@ spec:
             - message: lifecycle.seed is only allowed when environment is Development
                 or Staging; seeding performs a destructive DROP DATABASE on the target
                 metastore
-              rule: (has(self.environment) && (self.environment == 'Development' ||
-                self.environment == 'Staging')) || !has(self.lifecycle) || !has(self.lifecycle.seed)
+              rule: (has(self.environment) && (self.environment == "Development" ||
+                self.environment == "Staging")) || !has(self.lifecycle) || !has(self.lifecycle.seed)
                 || (has(self.lifecycle.seed.disabled) && self.lifecycle.seed.disabled)
             - message: lifecycle.seed.source.password is only allowed when environment
                 is Development; use lifecycle.seed.source.passwordFrom in Staging
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.lifecycle) || !has(self.lifecycle.seed) || !has(self.lifecycle.seed.source)
                 || !has(self.lifecycle.seed.source.password)
             - message: lifecycle.seed requires structured metastore configuration
@@ -40475,7 +40475,7 @@ spec:
                 || has(self.metastore.hostFrom)))'
             - message: previousSecretKey is only allowed when environment is Development;
                 use previousSecretKeyFrom in Staging or Production
-              rule: (has(self.environment) && self.environment == 'Development') ||
+              rule: (has(self.environment) && self.environment == "Development") ||
                 !has(self.previousSecretKey)
             - message: previousSecretKey and previousSecretKeyFrom are mutually exclusive
               rule: '!has(self.previousSecretKey) || !has(self.previousSecretKeyFrom)'
@@ -40486,40 +40486,40 @@ spec:
                 || has(self.previousSecretKeyFrom)'
             - message: replicas and autoscaling cannot be set when scalingMode is
                 External
-              rule: '!has(self.scalingMode) || self.scalingMode != ''External'' ||
-                (!has(self.replicas) && !has(self.autoscaling))'
+              rule: '!has(self.scalingMode) || self.scalingMode != "External" || (!has(self.replicas)
+                && !has(self.autoscaling))'
             - message: 'webServer.replicas and webServer.autoscaling cannot be set
                 when its effective scalingMode is External; set webServer.scalingMode:
                 Operator to opt out of a top-level External'
               rule: '!has(self.webServer) || (has(self.webServer.scalingMode) ? self.webServer.scalingMode
-                : (has(self.scalingMode) ? self.scalingMode : ''Operator'')) != ''External''
+                : (has(self.scalingMode) ? self.scalingMode : "Operator")) != "External"
                 || (!has(self.webServer.replicas) && !has(self.webServer.autoscaling))'
             - message: 'celeryWorker.replicas and celeryWorker.autoscaling cannot
                 be set when its effective scalingMode is External; set celeryWorker.scalingMode:
                 Operator to opt out of a top-level External'
               rule: '!has(self.celeryWorker) || (has(self.celeryWorker.scalingMode)
                 ? self.celeryWorker.scalingMode : (has(self.scalingMode) ? self.scalingMode
-                : ''Operator'')) != ''External'' || (!has(self.celeryWorker.replicas)
+                : "Operator")) != "External" || (!has(self.celeryWorker.replicas)
                 && !has(self.celeryWorker.autoscaling))'
             - message: 'celeryFlower.replicas and celeryFlower.autoscaling cannot
                 be set when its effective scalingMode is External; set celeryFlower.scalingMode:
                 Operator to opt out of a top-level External'
               rule: '!has(self.celeryFlower) || (has(self.celeryFlower.scalingMode)
                 ? self.celeryFlower.scalingMode : (has(self.scalingMode) ? self.scalingMode
-                : ''Operator'')) != ''External'' || (!has(self.celeryFlower.replicas)
+                : "Operator")) != "External" || (!has(self.celeryFlower.replicas)
                 && !has(self.celeryFlower.autoscaling))'
             - message: 'websocketServer.replicas and websocketServer.autoscaling cannot
                 be set when its effective scalingMode is External; set websocketServer.scalingMode:
                 Operator to opt out of a top-level External'
               rule: '!has(self.websocketServer) || (has(self.websocketServer.scalingMode)
                 ? self.websocketServer.scalingMode : (has(self.scalingMode) ? self.scalingMode
-                : ''Operator'')) != ''External'' || (!has(self.websocketServer.replicas)
+                : "Operator")) != "External" || (!has(self.websocketServer.replicas)
                 && !has(self.websocketServer.autoscaling))'
             - message: 'mcpServer.replicas and mcpServer.autoscaling cannot be set
                 when its effective scalingMode is External; set mcpServer.scalingMode:
                 Operator to opt out of a top-level External'
               rule: '!has(self.mcpServer) || (has(self.mcpServer.scalingMode) ? self.mcpServer.scalingMode
-                : (has(self.scalingMode) ? self.scalingMode : ''Operator'')) != ''External''
+                : (has(self.scalingMode) ? self.scalingMode : "Operator")) != "External"
                 || (!has(self.mcpServer.replicas) && !has(self.mcpServer.autoscaling))'
           status:
             properties:
@@ -41231,7 +41231,7 @@ spec:
         - message: metadata.name must be a valid DNS label (lowercase alphanumeric
             and hyphens only, no dots or underscores); the operator derives Service
             names from CR names
-          rule: self.metadata.name.matches('^[a-z0-9]([-a-z0-9]*[a-z0-9])?$')
+          rule: self.metadata.name.matches("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
         - message: metadata.name must be at most 52 characters when webServer is enabled
             (sub-resource suffix '-web-server' is 11 chars)
           rule: '!has(self.spec.webServer) || size(self.metadata.name) <= 52'
@@ -41276,8 +41276,8 @@ spec:
             against production references); delete and recreate the Superset to change
             environment out of Production
           rule: '!((!has(oldSelf.spec.environment) || oldSelf.spec.environment ==
-            ''Production'') && (has(self.spec.environment) && self.spec.environment
-            != ''Production''))'
+            "Production") && (has(self.spec.environment) && self.spec.environment
+            != "Production"))'
     served: true
     storage: true
     subresources:

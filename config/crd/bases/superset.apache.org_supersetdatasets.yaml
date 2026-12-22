@@ -64,8 +64,8 @@ spec:
                 type: object
                 x-kubernetes-validations:
                 - message: API authentication Secret names and keys must be non-empty
-                  rule: self.usernameFrom.name != '' && self.usernameFrom.key != ''
-                    && self.passwordFrom.name != '' && self.passwordFrom.key != ''
+                  rule: self.usernameFrom.name != "" && self.usernameFrom.key != ""
+                    && self.passwordFrom.name != "" && self.passwordFrom.key != ""
               catalog:
                 type: string
               databaseRef:
