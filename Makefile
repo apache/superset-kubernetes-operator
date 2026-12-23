@@ -244,6 +244,7 @@ test: test-unit test-integration test-e2e ## Run all tests (unit + integration +
 .PHONY: test-unit
 test-unit: manifests generate fmt vet ## Run unit tests (no envtest or cluster required).
 	go test $$(go list ./... | grep -v /e2e) -coverprofile cover_ut.out
+	PYTHONDONTWRITEBYTECODE=1 python3 internal/controller/superset_import_runner_test.py
 
 .PHONY: test-integration
 test-integration: manifests generate fmt vet setup-envtest ## Run integration tests (requires envtest).

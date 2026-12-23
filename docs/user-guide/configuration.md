@@ -1025,6 +1025,8 @@ Component resources are named `{parentName}-{componentType}`. For example, a par
 
 The parent name must be a valid DNS label: lowercase alphanumeric and hyphens only (`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`), at most 63 characters. Since sub-resource names append a component suffix, the parent name is further constrained by the longest enabled component's suffix. The longest suffix is `-websocket-server` (17 characters), so parent names must be at most 46 characters when websocket-server is enabled. Lifecycle tasks are enabled by default, and their ConfigMaps (`{parentName}-migrate-config`) cap parent names at 48 characters unless `lifecycle.disabled` is `true`. CRD validation enforces the appropriate limit for each enabled component and feature.
 
+Additionally, resource names for import jobs are named `{childName}-{kind}-{hash}` for jobs and `{childName}-script-{hash}` for config maps, truncated as well.
+
 ## Deployment Template
 
 The `deploymentTemplate` and `podTemplate` fields configure the Kubernetes Deployment and Pod for each component. They mirror the Kubernetes hierarchy as siblings:
@@ -1232,6 +1234,109 @@ spec:
 ```
 
 When suspended, the operator stops all reconciliation — no lifecycle task Jobs run, no component resources are created or updated, and no resources are deleted. Set `suspend: false` (or remove the field) to resume.
+
+## Importing databases and datasets
+
+Use `SupersetDatabase` and `SupersetDataset` resources to register database connections and datasets through Superset's asset import API. Each resource references a same-namespace `Superset` resource; datasets also reference a same-namespace `SupersetDatabase`. The Superset web server must be configured and available and the parent `SupersetDatabase` for `SupersetDataset`. API credentials must belong to an account allowed to import database and dataset assets.
+
+The API login and database credentials are Secret references. `SupersetDatabase` accepts either structured `connection` fields or `uriFrom` for a complete SQLAlchemy URI. Set `engine` explicitly with `uriFrom`. Plaintext passwords and URIs are not accepted. Dataset `tableName` is required; set `sql` as well when importing a virtual dataset.
+
+`SupersetDataset` is a specific child CR that inherits elements of `SupersetDatabase`. Specifically, `SupersetDataset` is the CR representing a specific query within a larger database. As such, `SupersetDataset` possesses the elements of `SupersetDatabase` as an attribute with greater specification of the query within said `SupersetDatabase`.
+
+Changing Secret data behind an unchanged selector does not trigger an import. After rotating a database credential, change `spec.trigger` to a new opaque value to re-import the database with the updated Secret contents. The trigger is included in the database import checksum; Secret values remain unread by the operator.
+
+```yaml
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDatabase
+metadata:
+  name: analytics-db
+spec:
+  supersetRef:
+    name: analytics
+  name: Analytics database
+  engine: postgresql
+  connection:
+    host: postgres.example.svc
+    database: warehouse
+    username: superset_reader
+    passwordFrom:
+      name: warehouse-credentials
+      key: password
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+  # Injects Secret values into the database's encrypted_extra JSON document.
+  # Requires Superset 6.1.0 or later.
+  encryptedExtraFrom:
+    - jsonPath: $.parameters
+      valueFrom:
+        name: warehouse-credentials
+        key: parameters
+  # Secret key holding the serialized SSH tunnel configuration JSON
+  # (server address and optional port/username); the refs below supply
+  # the tunnel's password, private key, and private key password.
+  sshTunnelFrom:
+    name: warehouse-tunnel
+    key: tunnel
+  sshTunnelPasswordFrom:
+    name: warehouse-tunnel
+    key: password
+  sshTunnelPrivateKeyFrom:
+    name: warehouse-tunnel
+    key: private-key
+  sshTunnelPrivateKeyPasswordFrom:
+    name: warehouse-tunnel
+    key: private-key-password
+  allowDml: true        # permit write statements from SQL Lab
+  fileUpload: false     # permit file uploads to this database
+  exposeInSqlLab: true  # make the database selectable in SQL Lab
+  impersonateUser: false # enable user impersonation where supported
+  deletionPolicy: Retain # only Retain is supported: the Superset-side asset survives CR deletion
+---
+apiVersion: superset.apache.org/v1alpha1
+kind: SupersetDataset
+metadata:
+  name: orders
+spec:
+  supersetRef:
+    name: analytics
+  databaseRef:
+    name: analytics-db
+  tableName: orders
+  schema: public         # (NOTE: if unset, then the field is treated as a wildcard (matches anything) behavior mirrors Superset)
+  catalog: main          # table catalog, when supported by the database (NOTE: if unset, then the field is treated as a wildcard (matches anything) behavior mirrors Superset)
+  extra: '{"certification": {"details": "verified"}}' # Superset dataset metadata/options as a JSON string or any other format (dependent on your use case)
+  deletionPolicy: Retain # only Retain is supported: the Superset-side asset survives CR deletion
+  apiAuth:
+    usernameFrom:
+      name: superset-importer
+      key: username
+    passwordFrom:
+      name: superset-importer
+      key: password
+```
+
+The operator generates stable asset UUIDs and records them in resource status. It creates an import Job for each resource; failed attempts are bounded to a default maximum of 3 attempts. Failures the import runner classifies as a client-side configuration error (a Superset REST API 4xx response other than 408/429) or an identity collision (an existing Superset asset already claims the import identity) are not retried: they surface as `UnableToAccess` or `IdentityCollision` conditions, and updating the spec — which changes the import checksum — requests a retry. After other retries are exhausted, fix the cause and reset `status.retryCount` to `0` to request a manual retry (for example, `kubectl patch supersetdatabase analytics-db --subresource=status --type=merge -p '{"status":{"retryCount":0}}'`). Deleting either Kubernetes resource retains its asset in Superset as specified in the `deletionPolicy` field. For GitOps deployments, commit these resources alongside the `Superset` resource and let a tool such as Argo CD synchronize changes. See [Secret handling](../reference/security.md#secret-handling) for the Action Log configuration required to avoid recording import request data in Superset.
+
+`deletionPolicy` is a field that currently sets a 'Retain-only' policy. This field introduces opportunity for future expansion for systems such as ArgoCD. However, within the scope of the writing of this documentation, this field is restricted to only 'Retain-only'.
+
+Re-import jobs will see the updating of existing synced tables as `overwrite` is disabled. The updating of table is done through Superset's RestAPI to avoid breaking synced tabled. Empty columns within datasets are refreshed automatically until some data is presented. However, changes to `SupersetDatabase` will trigger a dataset cascade of reimports for the child CRs of the respective `SupersetDatabase`. These reimports are triggered when either the checksum is changed or secrets are rotated; which are triggered as Operator cannot see the secrets themselves.
+
+### SupersetDatabase and SupersetDataset Status Fields
+
+| Attribute | Description |
+|---|---|
+| `uuid` | Unique user identification that is deterministically generated |
+| `observedGeneration` | When the last import occured |
+| `checksum` | Value based on the sum of Spec, UUID, parent name and runner script, can trigger reimports if changed |
+| `jobName` | name of the import job |
+| `jobUID` | ID of the import job |
+| `retryCount` | number of retries |
+| `conditions` | Describe the state of the job |
 
 ## Connecting PostgreSQL and Valkey
 

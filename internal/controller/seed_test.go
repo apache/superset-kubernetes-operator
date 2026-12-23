@@ -540,10 +540,6 @@ func TestCollectSeedEnvVars(t *testing.T) {
 }
 
 func TestCollectSeedEnvVars_SecretRef(t *testing.T) {
-	secretRef := func(name, key string) *corev1.SecretKeySelector {
-		return &corev1.SecretKeySelector{Name: name, Key: key}
-	}
-
 	superset := &supersetv1alpha1.Superset{}
 	superset.Spec.Lifecycle = &supersetv1alpha1.LifecycleSpec{
 		Seed: &supersetv1alpha1.SeedTaskSpec{

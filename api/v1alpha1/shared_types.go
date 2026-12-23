@@ -231,6 +231,50 @@ type MetastoreSpec struct {
 	CreateDatabase *bool `json:"createDatabase,omitempty"`
 }
 
+// SupersetRef references a Superset resource in the same namespace
+type SupersetRef struct {
+	// Name of the target Superset CR.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+}
+
+// SupersetDatabaseRef references a SupersetDatabase resource in the same namespace.
+type SupersetDatabaseRef struct {
+	// Name of the target SupersetDatabase CR.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+}
+
+// SupersetAPIAuthSpec contains credentials used only to authenticate to the
+// Superset REST API. Both values must be supplied through Kubernetes Secrets.
+// +kubebuilder:validation:XValidation:rule="self.usernameFrom.name != \"\" && self.usernameFrom.key != \"\" && self.passwordFrom.name != \"\" && self.passwordFrom.key != \"\"",message="API authentication Secret names and keys must be non-empty"
+type SupersetAPIAuthSpec struct {
+	// UsernameFrom references the Superset API username.
+	UsernameFrom corev1.SecretKeySelector `json:"usernameFrom"`
+	// PasswordFrom references the Superset API password.
+	PasswordFrom corev1.SecretKeySelector `json:"passwordFrom"`
+}
+
+// SecretJSONPathSpec maps a Superset JSONPath to a Secret value.
+// +kubebuilder:validation:XValidation:rule="self.valueFrom.name != \"\" && self.valueFrom.key != \"\"",message="Secret name and key must be non-empty"
+type SecretJSONPathSpec struct {
+	// JSONPath is the path in the imported asset (for example $.parameters).
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`^\$([.][A-Za-z_][A-Za-z0-9_]*|\[[^]]+\])*$`
+	JSONPath string `json:"jsonPath"`
+	// ValueFrom references the secret value to inject at JSONPath.
+	ValueFrom corev1.SecretKeySelector `json:"valueFrom"`
+}
+
+// DeletionPolicy controls what happens to the corresponding Superset object when its CR is deleted.
+// +kubebuilder:validation:Enum=Retain
+type DeletionPolicy string
+
+const (
+	// DeletionPolicyRetain leaves the Superset-side object untouched when the CR is deleted.
+	DeletionPolicyRetain DeletionPolicy = "Retain"
+)
+
 // --- Valkey cache configuration ---
 
 // ValkeySpec configures Valkey as the shared cache backend, Celery message
@@ -419,7 +463,7 @@ const (
 // Fields controlled by presets: workers, threads. When workerClass is set to
 // anything other than gthread, threads defaults to 1 instead of the preset value.
 // All other fields have static defaults independent of preset.
-// +kubebuilder:validation:XValidation:rule="!has(self.threads) || self.threads <= 1 || !has(self.workerClass) || self.workerClass == 'gthread'",message="threads > 1 requires workerClass=gthread"
+// +kubebuilder:validation:XValidation:rule="!has(self.threads) || self.threads <= 1 || !has(self.workerClass) || self.workerClass == \"gthread\"",message="threads > 1 requires workerClass=gthread"
 type GunicornSpec struct {
 	// Preset controlling workers and threads defaults.
 	// Individual fields override preset-computed values.
@@ -478,8 +522,8 @@ type GunicornSpec struct {
 // CeleryWorkerProcessSpec configures Celery worker execution parameters.
 // Fields controlled by presets: concurrency.
 // All other fields have static defaults independent of preset.
-// +kubebuilder:validation:XValidation:rule="(!has(self.maxTasksPerChild) || self.maxTasksPerChild == 0) || !has(self.pool) || self.pool == 'prefork'",message="maxTasksPerChild only applies to pool=prefork"
-// +kubebuilder:validation:XValidation:rule="(!has(self.maxMemoryPerChild) || self.maxMemoryPerChild == 0) || !has(self.pool) || self.pool == 'prefork'",message="maxMemoryPerChild only applies to pool=prefork"
+// +kubebuilder:validation:XValidation:rule="(!has(self.maxTasksPerChild) || self.maxTasksPerChild == 0) || !has(self.pool) || self.pool == \"prefork\"",message="maxTasksPerChild only applies to pool=prefork"
+// +kubebuilder:validation:XValidation:rule="(!has(self.maxMemoryPerChild) || self.maxMemoryPerChild == 0) || !has(self.pool) || self.pool == \"prefork\"",message="maxMemoryPerChild only applies to pool=prefork"
 type CeleryWorkerProcessSpec struct {
 	// Preset controlling the concurrency default.
 	// Individual fields override preset-computed values.
@@ -758,7 +802,7 @@ type ComponentSpec struct {
 // --- Component service and scaling types ---
 
 // ComponentServiceSpec defines the Service configuration for a component.
-// +kubebuilder:validation:XValidation:rule="!has(self.nodePort) || self.type == 'NodePort' || self.type == 'LoadBalancer'",message="nodePort is only valid when type is NodePort or LoadBalancer"
+// +kubebuilder:validation:XValidation:rule="!has(self.nodePort) || self.type == \"NodePort\" || self.type == \"LoadBalancer\"",message="nodePort is only valid when type is NodePort or LoadBalancer"
 type ComponentServiceSpec struct {
 	// Service type (ClusterIP, NodePort, LoadBalancer).
 	// +optional
