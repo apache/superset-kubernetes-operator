@@ -85,6 +85,8 @@
 
   // The pinned bundle reads status and response after a "load" event.
   // If it starts reading readyState or responseText, define them here too.
+  // On theme upgrades, smoke-test search on a shared and a versioned page: if the
+  // bundle stops using XMLHttpRequest, this patch is silently bypassed.
   function respondWith(xhr, index) {
     const text = JSON.stringify(index);
     const type = xhr.responseType;
