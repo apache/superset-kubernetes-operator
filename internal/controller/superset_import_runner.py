@@ -40,11 +40,47 @@ import zipfile
 # separately and injects it at connection time.
 PASSWORD_MASK = "X" * 10
 
+# On failure the runner writes a small JSON record here; Kubernetes copies
+# this file into the pod's termination message, which is how the operator
+# learns why the Job failed.
+TERMINATION_LOG_PATH = "/dev/termination-log"
+
 
 class ImportFailure(Exception):
     def __init__(self, category, status="unknown"):
         self.category = category
         self.status = status
+
+
+def classify_failure(failure):
+    """Map a failure onto the coarse category the operator branches on.
+
+    A 4xx response is a client-side configuration problem (bad endpoint, bad
+    credentials, invalid payload) that no retry can fix, so it is reported as
+    "config_error"; 408 (request timeout) and 429 (throttled) are the
+    transient exceptions and stay "http_error". Every other failure keeps its
+    own category unchanged.
+    """
+    if (failure.category == "http_error"
+            and isinstance(failure.status, int)
+            and 400 <= failure.status <= 499
+            and failure.status not in (408, 429)):
+        return "config_error"
+    return failure.category
+
+
+def write_termination_message(payload):
+    """Best-effort JSON dump of ``payload`` to the termination log.
+
+    Kubernetes copies this file into the pod's termination message, which is
+    how the operator learns why the Job failed; failing to write it is
+    non-fatal (the stderr line remains the only trace).
+    """
+    try:
+        with open(TERMINATION_LOG_PATH, "w") as log:
+            log.write(json.dumps(payload))
+    except OSError:
+        pass
 
 
 def http_request(session, url, data=None, headers=None, method=None):
@@ -113,8 +149,10 @@ def maybe_refresh_dataset(session, endpoint, headers, asset_uuid):
     """
     status, payload = get_json(session, endpoint + "/api/v1/dataset/" + asset_uuid, headers)
     if status != 200:
-        # A 404 here means an identity-collision no-op (a foreign dataset
-        # claimed the name); anything else just leaves the state unknown.
+        # Only the update path reaches this probe: on the create path a
+        # collision is already detected before calling here, so a 404 means
+        # the dataset vanished between the PUT and this probe -- anomalous,
+        # but the refresh stays best-effort and the import still succeeds.
         return
     payload = payload or {}
     dataset_id = payload.get("id")
@@ -190,15 +228,26 @@ def run_dataset(session, endpoint, headers, settings, asset_uuid, fields, bundle
         raise ImportFailure("http_error", status)
 
     # Create path: the bundle's UUID was just verified to be absent, so
-    # overwrite=false cannot clobber an existing asset. The import returns
-    # 200 either because the dataset was created or because an identity
-    # match (same name, different UUID) was silently returned unchanged.
+    # overwrite=false cannot clobber an existing asset. The import endpoint
+    # answers with an unconditional {"message": "OK"}, so a 200 means the
+    # dataset was created OR that an identity match (same database, catalog,
+    # schema and table_name, different UUID) was silently returned unchanged;
+    # the re-probe below distinguishes the two.
     post_status = import_bundle(session, endpoint, headers, fields, bundle)
     if post_status != 200:
         raise ImportFailure("http_error", post_status)
-    # Re-probe: a fresh sparse import creates the dataset with zero columns
-    # and the refresh repopulates them; a 404 re-probe (identity collision)
-    # skips the refresh and still reports success.
+    # Collision check: find_existing_by_import_identity matches on (database,
+    # catalog, schema, table_name) and, with overwrite=false, returns the
+    # existing dataset unchanged -- a 404 on our own UUID therefore proves
+    # the import no-opped onto that foreign dataset and our UUID was never
+    # created.
+    status, payload = get_json(session, endpoint + "/api/v1/dataset/" + asset_uuid, headers)
+    if status == 404:
+        raise ImportFailure("identity_collision", 404)
+    if status != 200:
+        raise ImportFailure("http_error", status)
+    # A fresh sparse import creates the dataset with zero columns and the
+    # refresh repopulates them.
     maybe_refresh_dataset(session, endpoint, headers, asset_uuid)
     print("dataset imported: " + asset_uuid)
 
@@ -266,6 +315,17 @@ def run_database(session, endpoint, headers, settings, asset_uuid, fields, bundl
     post_status = import_bundle(session, endpoint, headers, fields, bundle)
     if post_status != 200:
         raise ImportFailure("http_error", post_status)
+    # Collision check: the import endpoints answer with an unconditional
+    # {"message": "OK"}, and Superset's importer matches an existing database
+    # by database_name (verified in
+    # superset/commands/database/importers/v1/utils.py and
+    # Database.import_from_dict), silently UPDATING that foreign database in
+    # place with a fresh UUID instead of creating ours. An empty re-resolve
+    # therefore proves a same-name database claimed the import; there is no
+    # observed 404 to report, so the status stays "unknown".
+    database_id = find_database_by_uuid(session, endpoint, headers, asset_uuid)
+    if database_id is None:
+        raise ImportFailure("identity_collision")
     print("database imported: " + asset_uuid)
 
 
@@ -387,8 +447,13 @@ if __name__ == "__main__":
     try:
         run()
     except ImportFailure as failure:
-        print("import failed: HTTP " + str(failure.status) + " (" + failure.category + ")", file=sys.stderr)
+        # The exit code stays a plain 1 for every failure; the termination
+        # message below is the structured channel the operator reads.
+        category = classify_failure(failure)
+        write_termination_message({"category": category, "status": failure.status})
+        print("import failed: HTTP " + str(failure.status) + " (" + category + ")", file=sys.stderr)
         sys.exit(1)
     except Exception:
+        write_termination_message({"category": "configuration_or_protocol_error", "status": "unknown"})
         print("import failed: HTTP unknown (configuration_or_protocol_error)", file=sys.stderr)
         sys.exit(1)

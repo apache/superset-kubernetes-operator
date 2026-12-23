@@ -38,8 +38,8 @@ import (
 // LifecycleComplete at the current generation) and its web-server Service.
 func importTestParent(name string) (*supersetv1alpha1.Superset, *corev1.Service) {
 	parent := &supersetv1alpha1.Superset{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default", Generation: 1},
-		Spec:       minimalSupersetSpec(),
+		Name: name, Namespace: "default", Generation: 1,
+		Spec: minimalSupersetSpec(),
 		Status: supersetv1alpha1.SupersetStatus{
 			ObservedGeneration: 1,
 			Conditions: []metav1.Condition{
@@ -49,11 +49,11 @@ func importTestParent(name string) (*supersetv1alpha1.Superset, *corev1.Service)
 		},
 	}
 	svcName, _ := webServerServiceRef(parent)
-	return parent, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: svcName, Namespace: "default"}}
+	return parent, &corev1.Service{Name: svcName, Namespace: "default"}
 }
 
 func importTestSelector(name, key string) corev1.SecretKeySelector {
-	return corev1.SecretKeySelector{LocalObjectReference: corev1.LocalObjectReference{Name: name}, Key: key}
+	return corev1.SecretKeySelector{Name: name, Key: key}
 }
 
 func TestConditionHelpers(t *testing.T) {
@@ -101,7 +101,7 @@ func TestJobCompleteOrFailed(t *testing.T) {
 
 func TestCheckParentReady(t *testing.T) {
 	ref := &supersetv1alpha1.SupersetRef{Name: "parent"}
-	child := &supersetv1alpha1.SupersetDatabase{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"}}
+	child := &supersetv1alpha1.SupersetDatabase{Name: "db", Namespace: "default"}
 	now := metav1.Now()
 	importJobLabels := func() map[string]string {
 		return map[string]string{
@@ -145,61 +145,57 @@ func TestCheckParentReady(t *testing.T) {
 			p.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{Phase: supersetv1alpha1.LifecyclePhaseAwaitingApproval}
 		}},
 		{name: "lifecycle job running", ref: ref, want: "ParentLifecycleRunning", extra: []client.Object{
-			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "parent-migrate", Namespace: "default", Labels: map[string]string{
+			&batchv1.Job{Name: "parent-migrate", Namespace: "default", Labels: map[string]string{
 				common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate",
-			}}},
+			}},
 		}},
 		{name: "finished lifecycle job is ignored", ref: ref, want: "", extra: []client.Object{
 			&batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{Name: "parent-migrate", Namespace: "default", Labels: map[string]string{
+				Name: "parent-migrate", Namespace: "default", Labels: map[string]string{
 					common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate",
-				}},
+				},
 				Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}},
 			},
 		}},
 		// Regression: an import Job being foreground-deleted (checksum change or
 		// failed-retry replacement) must not block every child of the parent.
 		{name: "deleting import job is ignored", ref: ref, want: "", extra: []client.Object{
-			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+			&batchv1.Job{
 				Name: "db-database-0123456789", Namespace: "default",
 				DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"},
-				Labels: importJobLabels(),
-			}},
+				Labels: importJobLabels()},
 		}},
 		{name: "running import job is ignored", ref: ref, want: "", extra: []client.Object{
 			&batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{Name: "db-database-0123456789", Namespace: "default", Labels: importJobLabels()},
-				Status:     batchv1.JobStatus{Active: 1},
+				Name: "db-database-0123456789", Namespace: "default", Labels: importJobLabels(),
+				Status: batchv1.JobStatus{Active: 1},
 			},
 		}},
 		{name: "deleting lifecycle job is ignored", ref: ref, want: "", extra: []client.Object{
-			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+			&batchv1.Job{
 				Name: "parent-migrate", Namespace: "default",
 				DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"},
-				Labels: map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
-			}},
+				Labels: map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"}},
 		}},
 		{name: "lifecycle job for an already-completed attempt is ignored", ref: ref, want: "", mutate: func(p *supersetv1alpha1.Superset) {
 			p.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{
 				LastCompletedChecksums: map[string]string{"migrate": "sha256:done"},
 			}
 		}, extra: []client.Object{
-			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+			&batchv1.Job{
 				Name: "parent-migrate", Namespace: "default",
 				Annotations: map[string]string{common.AnnotationConfigChecksum: "sha256:done"},
-				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
-			}},
+				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"}},
 		}},
 		{name: "lifecycle job with an unfinished checksum still blocks", ref: ref, want: "ParentLifecycleRunning", mutate: func(p *supersetv1alpha1.Superset) {
 			p.Status.Lifecycle = &supersetv1alpha1.LifecycleStatus{
 				LastCompletedChecksums: map[string]string{"migrate": "sha256:done"},
 			}
 		}, extra: []client.Object{
-			&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+			&batchv1.Job{
 				Name: "parent-migrate", Namespace: "default",
 				Annotations: map[string]string{common.AnnotationConfigChecksum: "sha256:new"},
-				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"},
-			}},
+				Labels:      map[string]string{common.LabelKeyParent: "parent", common.LabelKeyInitTask: "migrate"}},
 		}},
 		{name: "web server not configured", ref: ref, want: "WebServerNotConfigured", mutate: func(p *supersetv1alpha1.Superset) {
 			p.Spec.WebServer = nil
@@ -253,7 +249,7 @@ func TestPersistUUIDIfMissing(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("database generates a stable v4 UUID once", func(t *testing.T) {
-		db := &supersetv1alpha1.SupersetDatabase{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"}}
+		db := &supersetv1alpha1.SupersetDatabase{Name: "db", Namespace: "default"}
 		c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(db).
 			WithStatusSubresource(&supersetv1alpha1.SupersetDatabase{}).Build()
 
@@ -280,7 +276,7 @@ func TestPersistUUIDIfMissing(t *testing.T) {
 	})
 
 	t.Run("dataset generates a UUID", func(t *testing.T) {
-		ds := &supersetv1alpha1.SupersetDataset{ObjectMeta: metav1.ObjectMeta{Name: "ds", Namespace: "default"}}
+		ds := &supersetv1alpha1.SupersetDataset{Name: "ds", Namespace: "default"}
 		c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(ds).
 			WithStatusSubresource(&supersetv1alpha1.SupersetDataset{}).Build()
 		if added, err := persistUUIDIfMissing(ctx, c, ds); err != nil || !added {
@@ -294,8 +290,8 @@ func TestPersistUUIDIfMissing(t *testing.T) {
 	t.Run("existing UUID is preserved", func(t *testing.T) {
 		existing := "11111111-1111-4111-8111-111111111111"
 		db := &supersetv1alpha1.SupersetDatabase{
-			ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"},
-			Status:     supersetv1alpha1.SupersetDatabaseStatus{UUID: &existing},
+			Name: "db", Namespace: "default",
+			Status: supersetv1alpha1.SupersetDatabaseStatus{UUID: &existing},
 		}
 		c := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(db).
 			WithStatusSubresource(&supersetv1alpha1.SupersetDatabase{}).Build()

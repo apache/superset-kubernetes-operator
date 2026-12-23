@@ -129,6 +129,18 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		setAvailable(metav1.ConditionTrue, "Imported", "Dataset is registered in Superset")
 		return finish(ctrl.Result{})
 	}
+	// A failure classified as a client-side configuration error or an identity
+	// collision is terminal for this checksum (noRetryFailureRecorded): the
+	// failed Job is kept and the retry counter untouched. The guard must sit
+	// ahead of the retry reset below because the failing checksum was recorded
+	// in the status before the Job failed, so it matches here. This matters
+	// once the Job's 1h TTL garbage-collects it: the Owns(Job) watch fires a
+	// reconcile that would otherwise recreate (and re-run) the failed import
+	// forever. Recovery happens when the spec (or a dependency) changes,
+	// which changes the checksum and bypasses this guard.
+	if dataset.Status.Checksum == checksum && noRetryFailureRecorded(dataset.Status.Conditions) {
+		return finish(ctrl.Result{})
+	}
 	if dataset.Status.Checksum != "" && dataset.Status.Checksum != checksum {
 		dataset.Status.RetryCount = 0
 	}
@@ -159,6 +171,23 @@ func (r *SupersetDatasetReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		setAvailable(metav1.ConditionTrue, "Imported", "Dataset is registered in Superset")
 		return finish(ctrl.Result{})
 	case importJobFailed:
+		// The runner records its failure class in the pod's termination
+		// message. Client-side configuration errors and identity collisions
+		// cannot be fixed by rerunning the same import, so they are recorded
+		// without consuming a retry; the checksum recorded above arms the
+		// no-retry guard on later reconciles.
+		category, status := "", "unknown"
+		if job != nil {
+			category, status = importJobFailureDetail(ctx, r.Client, job)
+		}
+		switch category {
+		case importFailureConfigError:
+			setAvailable(metav1.ConditionFalse, reasonUnableToAccess, fmt.Sprintf("Import Job failed with a client error (HTTP %s); the Superset API rejected the import configuration, so it is not retried — fix the configuration and update the spec to retry", status))
+			return finish(ctrl.Result{})
+		case importFailureIdentityCollision:
+			setAvailable(metav1.ConditionFalse, reasonIdentityCollision, "Import did not create the dataset: an existing Superset dataset claims this identity, so retrying is pointless — resolve the collision in Superset and update the spec to retry")
+			return finish(ctrl.Result{})
+		}
 		previousAvailable := meta.FindStatusCondition(dataset.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable)
 		failureRecorded := previousAvailable != nil && previousAvailable.Reason == "ImportFailed" && job != nil && dataset.Status.JobUID == string(job.UID)
 		if !failureRecorded {
@@ -198,9 +227,15 @@ func (r *SupersetDatasetReconciler) datasetConflict(ctx context.Context, current
 		if sameUUID && otherImportResourceWins(current, other) {
 			return true, nil
 		}
+		// Superset's import identity matcher drops identity keys the incoming
+		// config leaves unset, so an unset catalog or schema matches an
+		// existing dataset with any value in either import order, while an
+		// explicit value matches only the same value. Two datasets that could
+		// resolve to the same Superset asset are therefore flagged as a
+		// conflict in both directions.
 		sameTable := other.Spec.TableName == current.Spec.TableName &&
-			valueOrEmpty(other.Spec.Catalog) == valueOrEmpty(current.Spec.Catalog) &&
-			valueOrEmpty(other.Spec.Schema) == valueOrEmpty(current.Spec.Schema)
+			identityFieldConflict(other.Spec.Catalog, current.Spec.Catalog) &&
+			identityFieldConflict(other.Spec.Schema, current.Spec.Schema)
 		if !sameTable {
 			continue
 		}
@@ -214,6 +249,18 @@ func (r *SupersetDatasetReconciler) datasetConflict(ctx context.Context, current
 		}
 	}
 	return false, nil
+}
+
+// identityFieldConflict reports whether two optional dataset identity fields
+// would resolve to the same Superset dataset on import. Superset's import
+// identity matcher drops keys the incoming config leaves unset, so an unset
+// field matches any existing value in either import order, while a set field
+// matches only the same value.
+func identityFieldConflict(a, b *string) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	return *a == *b
 }
 
 func (r *SupersetDatasetReconciler) datasetDatabaseUUID(ctx context.Context, dataset *supersetv1alpha1.SupersetDataset, currentDatabase *supersetv1alpha1.SupersetDatabase) (string, error) {
@@ -253,7 +300,7 @@ func (r *SupersetDatasetReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			}
 			requests := make([]reconcile.Request, 0, len(list.Items))
 			for i := range list.Items {
-				requests = append(requests, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: list.Items[i].Namespace, Name: list.Items[i].Name}})
+				requests = append(requests, reconcile.Request{Namespace: list.Items[i].Namespace, Name: list.Items[i].Name})
 			}
 			return requests
 		}

@@ -1307,8 +1307,8 @@ spec:
   databaseRef:
     name: analytics-db
   tableName: orders
-  schema: public
-  catalog: main          # table catalog, when supported by the database
+  schema: public         # (NOTE: if unset, then the field is treated as a wildcard (matches anything) behavior mirrors Superset)
+  catalog: main          # table catalog, when supported by the database (NOTE: if unset, then the field is treated as a wildcard (matches anything) behavior mirrors Superset)
   extra: '{"certification": {"details": "verified"}}' # Superset dataset metadata/options as a JSON string or any other format (dependent on your use case)
   deletionPolicy: Retain # only Retain is supported: the Superset-side asset survives CR deletion
   apiAuth:
@@ -1320,7 +1320,7 @@ spec:
       key: password
 ```
 
-The operator generates stable asset UUIDs and records them in resource status. It creates an import Job for each resource; failed attempts are bounded to a default maximum of 3 attempts. After retries are exhausted, fix the cause and reset `status.retryCount` to `0` to request a manual retry (for example, `kubectl patch supersetdatabase analytics-db --subresource=status --type=merge -p '{"status":{"retryCount":0}}'`). Deleting either Kubernetes resource retains its asset in Superset as specified in the `deletionPolicy` field. For GitOps deployments, commit these resources alongside the `Superset` resource and let a tool such as Argo CD synchronize changes. See [Secret handling](../reference/security.md#secret-handling) for the Action Log configuration required to avoid recording import request data in Superset.
+The operator generates stable asset UUIDs and records them in resource status. It creates an import Job for each resource; failed attempts are bounded to a default maximum of 3 attempts. Failures the import runner classifies as a client-side configuration error (a Superset REST API 4xx response other than 408/429) or an identity collision (an existing Superset asset already claims the import identity) are not retried: they surface as `UnableToAccess` or `IdentityCollision` conditions, and updating the spec — which changes the import checksum — requests a retry. After other retries are exhausted, fix the cause and reset `status.retryCount` to `0` to request a manual retry (for example, `kubectl patch supersetdatabase analytics-db --subresource=status --type=merge -p '{"status":{"retryCount":0}}'`). Deleting either Kubernetes resource retains its asset in Superset as specified in the `deletionPolicy` field. For GitOps deployments, commit these resources alongside the `Superset` resource and let a tool such as Argo CD synchronize changes. See [Secret handling](../reference/security.md#secret-handling) for the Action Log configuration required to avoid recording import request data in Superset.
 
 `deletionPolicy` is a field that currently sets a 'Retain-only' policy. This field introduces opportunity for future expansion for systems such as ArgoCD. However, within the scope of the writing of this documentation, this field is restricted to only 'Retain-only'.
 

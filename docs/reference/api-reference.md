@@ -1406,6 +1406,7 @@ _Appears in:_
 | `fileUpload` _boolean_ | FileUpload permits file uploads to this database. |  | Optional: \{\} <br /> |
 | `exposeInSqlLab` _boolean_ | ExposeInSqllab makes the database selectable in SQL Lab. |  | Optional: \{\} <br /> |
 | `impersonateUser` _boolean_ | ImpersonateUser enables user impersonation where supported. |  | Optional: \{\} <br /> |
+| `trigger` _string_ | Trigger is an opaque value that forces a new import when changed. Set a new value after rotating a referenced Secret to reapply the credentials. |  | Optional: \{\} <br /> |
 | `deletionPolicy` _[DeletionPolicy](#deletionpolicy)_ | DeletionPolicy is Retain: deleting this CR leaves the Superset asset intact. | Retain | Enum: [Retain] <br />Optional: \{\} <br /> |
 
 

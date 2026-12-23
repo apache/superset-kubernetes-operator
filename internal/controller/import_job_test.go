@@ -306,10 +306,9 @@ func TestEnsureImportJob(t *testing.T) {
 	t.Run("Job being deleted is reported stale", func(t *testing.T) {
 		c, cfg, db := importJobFixture(t)
 		now := metav1.Now()
-		existing := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{
+		existing := &batchv1.Job{
 			Name: stableImportJobName(db, "Database"), Namespace: "default",
-			DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"},
-		}}
+			DeletionTimestamp: &now, Finalizers: []string{"foregroundDeletion"}}
 		if err := c.Create(ctx, existing); err != nil {
 			t.Fatal(err)
 		}
@@ -319,11 +318,10 @@ func TestEnsureImportJob(t *testing.T) {
 	})
 
 	t.Run("obsolete runner ConfigMaps are removed on create", func(t *testing.T) {
-		old := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		old := &corev1.ConfigMap{
 			Name: "old-script", Namespace: "default",
-			Labels: map[string]string{"superset.apache.org/import-child": "db"},
-		}}
-		unrelated := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "unrelated", Namespace: "default"}}
+			Labels: map[string]string{"superset.apache.org/import-child": "db"}}
+		unrelated := &corev1.ConfigMap{Name: "unrelated", Namespace: "default"}
 		c, cfg, db := importJobFixture(t, old, unrelated)
 
 		if _, _, err := ensureImportJob(ctx, c, testScheme(t), cfg); err != nil {
@@ -344,8 +342,8 @@ func TestEnsureImportJob(t *testing.T) {
 	t.Run("drifted runner ConfigMap is refreshed", func(t *testing.T) {
 		c, cfg, db := importJobFixture(t)
 		drifted := &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{Name: stableImportConfigMapName(db, "Database", cfg.Checksum), Namespace: "default"},
-			Data:       map[string]string{"superset_import_runner.py": "stale"},
+			Name: stableImportConfigMapName(db, "Database", cfg.Checksum), Namespace: "default",
+			Data: map[string]string{"superset_import_runner.py": "stale"},
 		}
 		if err := c.Create(ctx, drifted); err != nil {
 			t.Fatal(err)

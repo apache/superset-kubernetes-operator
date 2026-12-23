@@ -23,7 +23,6 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	supersetv1alpha1 "github.com/apache/superset-kubernetes-operator/api/v1alpha1"
 )
@@ -113,7 +112,7 @@ func TestResolveWebServerImage(t *testing.T) {
 func importTestDatabase() *supersetv1alpha1.SupersetDatabase {
 	uri := importTestSelector("db-uri", "uri")
 	return &supersetv1alpha1.SupersetDatabase{
-		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "default"},
+		Name: "db", Namespace: "default",
 		Spec: supersetv1alpha1.SupersetDatabaseSpec{
 			SupersetRef: supersetv1alpha1.SupersetRef{Name: "parent"},
 			APIAuth: supersetv1alpha1.SupersetAPIAuthSpec{
@@ -274,7 +273,7 @@ func TestBuildDatabaseImportInput(t *testing.T) {
 
 func importTestDataset() *supersetv1alpha1.SupersetDataset {
 	return &supersetv1alpha1.SupersetDataset{
-		ObjectMeta: metav1.ObjectMeta{Name: "ds", Namespace: "default"},
+		Name: "ds", Namespace: "default",
 		Spec: supersetv1alpha1.SupersetDatasetSpec{
 			SupersetRef: supersetv1alpha1.SupersetRef{Name: "parent"},
 			DatabaseRef: supersetv1alpha1.SupersetDatabaseRef{Name: "db"},

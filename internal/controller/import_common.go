@@ -137,6 +137,33 @@ func jobCompleteOrFailed(job *batchv1.Job) bool {
 	return false
 }
 
+// Condition reasons for import failures the controller refuses to retry:
+// rerunning the same import cannot change the outcome, so the retry counter
+// is left untouched and the Job is kept for inspection.
+const (
+	// reasonUnableToAccess marks a client-side configuration error: the
+	// Superset REST API answered 4xx (excluding 408/429), so the import
+	// request itself is wrong. Updating the spec changes the checksum and
+	// retries the import.
+	reasonUnableToAccess = "UnableToAccess"
+	// reasonIdentityCollision marks an import the runner proved would bind to
+	// an existing Superset asset instead of creating one. Resolving the
+	// collision in Superset and updating the spec retries the import.
+	reasonIdentityCollision = "IdentityCollision"
+)
+
+// noRetryFailureRecorded reports whether the Available condition currently
+// records an import failure that is not retried: a client-side configuration
+// error or an identity collision. Recovery happens when the spec (or a
+// dependency) changes, which changes the import checksum.
+func noRetryFailureRecorded(conditions []metav1.Condition) bool {
+	c := meta.FindStatusCondition(conditions, supersetv1alpha1.ConditionTypeAvailable)
+	if c == nil || c.Status != metav1.ConditionFalse {
+		return false
+	}
+	return c.Reason == reasonUnableToAccess || c.Reason == reasonIdentityCollision
+}
+
 func conditionTrue(conditions []metav1.Condition, conditionType string) bool {
 	c := meta.FindStatusCondition(conditions, conditionType)
 	return c != nil && c.Status == metav1.ConditionTrue

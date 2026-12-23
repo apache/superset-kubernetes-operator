@@ -23,7 +23,8 @@ touches (login, CSRF, database lookup, dataset probe/update/refresh, asset
 import) with fixture-driven responses. Every request is recorded with its
 JSON or multipart body parsed, so tests assert on exact payloads: the
 PUT-first update bodies, the sparse import bundles, credential masking, and
-the best-effort dataset refresh.
+the best-effort dataset refresh. The failure classifier and the
+termination-message writer are exercised directly.
 """
 
 import contextlib
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import traceback
 import unittest
@@ -158,7 +160,14 @@ class StubSupersetHandler(BaseHTTPRequestHandler):
         elif self.command == "GET" and path == "/api/v1/security/csrf_token/":
             self._respond(200, {"result": CSRF})
         elif self.command == "GET" and path == "/api/v1/database/":
-            self._respond(200, fixture["database_list"])
+            # List responses are either a static body or consumed in order
+            # with the last one repeating (same convention as dataset_probes);
+            # sequences let the pre-import lookup and the post-import
+            # re-resolve observe different states.
+            listing = fixture["database_list"]
+            if isinstance(listing, list):
+                listing = listing.pop(0) if len(listing) > 1 else listing[0]
+            self._respond(200, listing)
         elif self.command == "GET" and path.startswith("/api/v1/dataset/"):
             # Probe responses are consumed in order; the last one repeats.
             probes = fixture["dataset_probes"]
@@ -300,8 +309,9 @@ class SupersetImportRunnerTest(unittest.TestCase):
         lookup = self.single("GET", "/api/v1/database/")
         self.assertIn("value:'%s'" % DATABASE_UUID, urllib.parse.unquote(lookup["query"]))
 
-        # One probe before the import (404) and one re-probe after it.
-        self.assertEqual(len(self.all_requests("GET", "/api/v1/dataset/" + DATASET_UUID)), 2)
+        # One probe before the import (404), the collision re-probe after it,
+        # and the refresh probe inside maybe_refresh_dataset.
+        self.assertEqual(len(self.all_requests("GET", "/api/v1/dataset/" + DATASET_UUID)), 3)
 
         imported = self.only_multipart()
         self.assert_authorized(imported)
@@ -415,6 +425,49 @@ class SupersetImportRunnerTest(unittest.TestCase):
         self.assertEqual(self.import_posts(), [])
         self.assertEqual(self.all_requests("PUT", "/api/v1/dataset/%d/refresh" % DATASET_ID), [])
 
+    def test_dataset_create_re_probe_failure_raises_http_error(self):
+        self.set_fixture(
+            dataset_probes=[
+                {"status": 404, "body": {"message": "Dataset not found"}},
+                {"status": 500, "body": {"message": "boom"}},
+            ],
+        )
+        settings = {
+            "kind": "dataset",
+            "uuid": DATASET_UUID,
+            "database_uuid": DATABASE_UUID,
+            "table_name": "events",
+        }
+        failure = self.run_runner_failure(settings)
+
+        self.assertEqual(failure.category, "http_error")
+        self.assertEqual(failure.status, 500)
+        self.assertEqual(len(self.import_posts()), 1)
+        self.assertEqual(self.all_requests("PUT", "/api/v1/dataset/%d/refresh" % DATASET_ID), [])
+
+    def test_dataset_create_identity_collision_detected_by_re_probe(self):
+        self.set_fixture(
+            dataset_probes=[
+                {"status": 404, "body": {"message": "Dataset not found"}},
+                {"status": 404, "body": {"message": "Dataset not found"}},
+            ],
+        )
+        settings = {
+            "kind": "dataset",
+            "uuid": DATASET_UUID,
+            "database_uuid": DATABASE_UUID,
+            "table_name": "events",
+        }
+        failure = self.run_runner_failure(settings)
+
+        # The import answered 200, but a 404 re-probe of our own UUID proves
+        # it was never created: a foreign dataset with the same (database,
+        # catalog, schema, table) identity absorbed the import unchanged.
+        self.assertEqual(failure.category, "identity_collision")
+        self.assertEqual(failure.status, 404)
+        self.assertEqual(len(self.import_posts()), 1)
+        self.assertEqual(self.all_requests("PUT", "/api/v1/dataset/%d/refresh" % DATASET_ID), [])
+
     def test_database_update_puts_real_credentials(self):
         env = {
             "DATABASE_URI": "postgresql://svc_acc:Sup3r%21secret@db.example.com:5432/analytics",
@@ -497,7 +550,14 @@ class SupersetImportRunnerTest(unittest.TestCase):
         self.assertIn("database updated: " + DATABASE_UUID, out)
 
     def test_database_create_imports_bundle_with_masked_uri(self):
-        self.set_fixture(database_list={"count": 0, "result": []})
+        # The first lookup finds nothing (create path); the post-import
+        # re-resolve must find the freshly created database.
+        self.set_fixture(
+            database_list=[
+                {"count": 0, "result": []},
+                {"count": 1, "result": [{"id": DATABASE_ID, "uuid": DATABASE_UUID}]},
+            ],
+        )
         env = {
             "DB_HOST": "postgres.default.svc",
             "DB_PORT": "5432",
@@ -560,6 +620,31 @@ class SupersetImportRunnerTest(unittest.TestCase):
         self.assertNotIn("p@ss", asset["sqlalchemy_uri"])
         self.assertIn("database imported: " + DATABASE_UUID, out)
 
+    def test_database_create_identity_collision_detected_by_re_resolve(self):
+        # Both lookups come up empty: the pre-import check and the
+        # post-import re-resolve.
+        self.set_fixture(
+            database_list=[
+                {"count": 0, "result": []},
+                {"count": 0, "result": []},
+            ],
+        )
+        settings = {
+            "kind": "database",
+            "uuid": DATABASE_UUID,
+            "name": "analytics",
+            "engine": "postgresql+psycopg2",
+        }
+        failure = self.run_runner_failure(settings)
+
+        # The import answered 200, but the empty re-resolve proves our UUID
+        # was never created: Superset silently updated a same-name database
+        # in place instead.
+        self.assertEqual(failure.category, "identity_collision")
+        self.assertEqual(failure.status, "unknown")
+        self.assertEqual(len(self.import_posts()), 1)
+        self.assertEqual(len(self.all_requests("GET", "/api/v1/database/")), 2)
+
     def test_database_lookup_uses_rison_uuid_filter(self):
         settings = {
             "kind": "database",
@@ -585,6 +670,42 @@ class SupersetImportRunnerTest(unittest.TestCase):
         self.assertEqual(failure.category, "http_error")
         self.assertEqual(failure.status, 422)
         self.assertEqual(self.import_posts(), [])
+
+    def test_classify_failure(self):
+        # 4xx responses are user-side configuration errors (retrying cannot
+        # fix them) except the transient 408/429; everything else keeps its
+        # own category.
+        cases = [
+            (("http_error", 404), "config_error"),
+            (("http_error", 401), "config_error"),
+            (("http_error", 422), "config_error"),
+            (("http_error", 408), "http_error"),
+            (("http_error", 429), "http_error"),
+            (("http_error", 500), "http_error"),
+            (("connection_error", "unknown"), "connection_error"),
+            (("identity_collision", 404), "identity_collision"),
+        ]
+        for (category, status), expected in cases:
+            with self.subTest(category=category, status=status):
+                failure = superset_import_runner.ImportFailure(category, status)
+                self.assertEqual(superset_import_runner.classify_failure(failure), expected)
+
+    def test_write_termination_message(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "termination-log")
+            unwritable = os.path.join(tmpdir, "missing-directory", "termination-log")
+            with mock.patch.object(superset_import_runner, "TERMINATION_LOG_PATH", log_path):
+                superset_import_runner.write_termination_message(
+                    {"category": "config_error", "status": 401}
+                )
+            with open(log_path) as written:
+                self.assertEqual(json.load(written), {"category": "config_error", "status": 401})
+            # A path whose directory does not exist cannot be opened; the
+            # OSError is swallowed because writing the log is best-effort.
+            with mock.patch.object(superset_import_runner, "TERMINATION_LOG_PATH", unwritable):
+                superset_import_runner.write_termination_message(
+                    {"category": "http_error", "status": 500}
+                )
 
 
 if __name__ == "__main__":

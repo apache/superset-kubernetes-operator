@@ -207,9 +207,6 @@ spec:
                 type: boolean
               impersonateUser:
                 type: boolean
-              trigger:
-                description: Trigger is an opaque value that forces a new import when changed. Set a new value after rotating a referenced Secret to reapply the credentials.
-                type: string
               name:
                 minLength: 1
                 type: string
@@ -273,6 +270,8 @@ spec:
                 required:
                 - name
                 type: object
+              trigger:
+                type: string
               uriFrom:
                 properties:
                   key:

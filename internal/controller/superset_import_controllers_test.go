@@ -20,6 +20,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -71,6 +72,18 @@ func finishImportJob(t *testing.T, c client.Client, key types.NamespacedName, co
 	}
 }
 
+// failImportJobWithTerminationMessage marks the import Job failed and records
+// the runner's failure classification on a terminated `superset` container
+// pod, as the Kubernetes Job controller does for a termination log.
+func failImportJobWithTerminationMessage(t *testing.T, c client.Client, key types.NamespacedName, message string) {
+	t.Helper()
+	finishImportJob(t, c, key, batchv1.JobFailed)
+	pod := failedImportPod(key.Name+"-worker", key.Name, "batch.kubernetes.io/job-name", message)
+	if err := c.Create(context.Background(), pod); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func databaseFixture() *supersetv1alpha1.SupersetDatabase {
 	db := importTestDatabase()
 	db.Generation = 1
@@ -79,7 +92,7 @@ func databaseFixture() *supersetv1alpha1.SupersetDatabase {
 
 func TestSupersetDatabaseReconcile(t *testing.T) {
 	ctx := context.Background()
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "default", Name: "db"}}
+	req := ctrl.Request{Namespace: "default", Name: "db"}
 	newReconciler := func(t *testing.T, objs ...client.Object) (*SupersetDatabaseReconciler, client.Client) {
 		c := importTestClient(t, objs...)
 		return &SupersetDatabaseReconciler{Client: c, Scheme: testScheme(t)}, c
@@ -163,7 +176,9 @@ func TestSupersetDatabaseReconcile(t *testing.T) {
 		before := get(t, c).Status.Checksum
 		rotated := get(t, c)
 		rotated.Spec.Trigger = new("credential-rotation-1")
-		if err := c.Update(ctx, rotated); err != nil { t.Fatal(err) }
+		if err := c.Update(ctx, rotated); err != nil {
+			t.Fatal(err)
+		}
 		if res, err = r.Reconcile(ctx, req); err != nil || res.RequeueAfter != importRequeueInterval {
 			t.Fatalf("Reconcile after trigger change = (%+v, %v)", res, err)
 		}
@@ -189,6 +204,100 @@ func TestSupersetDatabaseReconcile(t *testing.T) {
 		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
 
 		finishImportJob(t, c, jobKey, batchv1.JobFailed)
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res.RequeueAfter != importRequeueInterval {
+			t.Fatalf("Reconcile = (%+v, %v)", res, err)
+		}
+		db := get(t, c)
+		requireAvailable(t, db.Status.Conditions, metav1.ConditionFalse, "ImportFailed")
+		if db.Status.RetryCount != 1 {
+			t.Errorf("retryCount = %d, want 1", db.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); !apierrors.IsNotFound(err) {
+			t.Errorf("failed Job should be deleted for retry, Get error = %v", err)
+		}
+	})
+
+	t.Run("does not retry a client configuration error", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, databaseFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"config_error","status":404}`)
+
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile = (%+v, %v), want empty result without requeue", res, err)
+		}
+		db := get(t, c)
+		requireAvailable(t, db.Status.Conditions, metav1.ConditionFalse, "UnableToAccess")
+		if !strings.Contains(meta.FindStatusCondition(db.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable).Message, "HTTP 404") {
+			t.Errorf("condition message should name the HTTP status: %q", meta.FindStatusCondition(db.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable).Message)
+		}
+		if db.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0 (no retry for client errors)", db.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); err != nil {
+			t.Errorf("failed Job should be kept for inspection, Get error = %v", err)
+		}
+
+		// A repeat reconcile must not consume retries or recreate work.
+		if res, err = r.Reconcile(ctx, req); err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("repeated Reconcile = (%+v, %v), want empty result", res, err)
+		}
+		if db = get(t, c); db.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0", db.Status.RetryCount)
+		}
+
+		// Once the 1h TTL garbage-collects the Job, the Owns(Job) watch fires
+		// a reconcile that must not recreate (and re-run) the failed import.
+		if err := c.Delete(ctx, &batchv1.Job{Name: jobKey.Name, Namespace: jobKey.Namespace}); err != nil {
+			t.Fatal(err)
+		}
+		if res, err = r.Reconcile(ctx, req); err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile after Job GC = (%+v, %v), want empty result", res, err)
+		}
+		jobs := &batchv1.JobList{}
+		if err := c.List(ctx, jobs); err != nil || len(jobs.Items) != 0 {
+			t.Errorf("no Job should be recreated, got %d (err %v)", len(jobs.Items), err)
+		}
+		requireAvailable(t, get(t, c).Status.Conditions, metav1.ConditionFalse, "UnableToAccess")
+	})
+
+	t.Run("does not retry an identity collision", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, databaseFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"identity_collision","status":"conflict"}`)
+
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile = (%+v, %v), want empty result without requeue", res, err)
+		}
+		db := get(t, c)
+		requireAvailable(t, db.Status.Conditions, metav1.ConditionFalse, "IdentityCollision")
+		if db.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0 (no retry for identity collisions)", db.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); err != nil {
+			t.Errorf("failed Job should be kept for inspection, Get error = %v", err)
+		}
+	})
+
+	t.Run("retries failures without a no-retry classification", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, databaseFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"http_error","status":502}`)
+
 		res, err := r.Reconcile(ctx, req)
 		if err != nil || res.RequeueAfter != importRequeueInterval {
 			t.Fatalf("Reconcile = (%+v, %v)", res, err)
@@ -294,6 +403,79 @@ func TestDatabaseConflict(t *testing.T) {
 	}
 }
 
+func TestDatasetConflict(t *testing.T) {
+	ctx := context.Background()
+	// mk builds a dataset with the given optional identity fields; both
+	// datasets reference the same database so the table identity decides.
+	mk := func(name string, catalog, schema *string) *supersetv1alpha1.SupersetDataset {
+		ds := datasetFixture()
+		ds.Name = name
+		ds.Spec.Catalog, ds.Spec.Schema = catalog, schema
+		ds.Status.UUID = new(name + "-uuid")
+		return ds
+	}
+	// The current dataset is always table "orders" with unset catalog/schema
+	// unless a case overrides it; expected values follow Superset's import
+	// identity matcher, where an unset field matches any value.
+	cases := map[string]struct {
+		current *supersetv1alpha1.SupersetDataset
+		other   *supersetv1alpha1.SupersetDataset
+		want    bool
+	}{
+		"identical unset fields":    {mk("a", nil, nil), mk("b", nil, nil), true},
+		"unset vs explicit schema":  {mk("a", nil, nil), mk("b", nil, new("public")), true},
+		"unset vs empty schema":     {mk("a", nil, nil), mk("b", nil, new("")), true},
+		"unset vs explicit catalog": {mk("a", nil, nil), mk("b", new("main"), nil), true},
+		"empty vs explicit schema":  {mk("a", new(""), new("")), mk("b", new(""), new("public")), false},
+		"same explicit fields":      {mk("a", new("main"), new("public")), mk("b", new("main"), new("public")), true},
+		"different schema":          {mk("a", new("main"), new("public")), mk("b", new("main"), new("other")), false},
+		"different catalog":         {mk("a", new("main"), new("public")), mk("b", new("other"), new("public")), false},
+		"different table name": {mk("a", nil, nil), func() *supersetv1alpha1.SupersetDataset {
+			ds := mk("b", nil, nil)
+			ds.Spec.TableName = "customers"
+			return ds
+		}(), false},
+		"conflicting one is deleting": {mk("a", nil, nil), func() *supersetv1alpha1.SupersetDataset {
+			ds := mk("b", nil, nil)
+			now := metav1.Now()
+			ds.DeletionTimestamp, ds.Finalizers = &now, []string{"test/hold"}
+			return ds
+		}(), false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			c := importTestClient(t, tc.current, tc.other, readyDatabase())
+			r := &SupersetDatasetReconciler{Client: c, Scheme: testScheme(t)}
+			got, err := r.datasetConflict(ctx, tc.current, readyDatabase())
+			if err != nil || got != tc.want {
+				t.Errorf("datasetConflict = (%v, %v), want %v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestIdentityFieldConflict(t *testing.T) {
+	cases := map[string]struct {
+		a, b *string
+		want bool
+	}{
+		"both unset":       {nil, nil, true},
+		"unset vs empty":   {nil, new(""), true},
+		"unset vs value":   {nil, new("public"), true},
+		"empty vs empty":   {new(""), new(""), true},
+		"empty vs value":   {new(""), new("public"), false},
+		"same value":       {new("public"), new("public"), true},
+		"different values": {new("public"), new("other"), false},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			if got := identityFieldConflict(tc.a, tc.b); got != tc.want {
+				t.Errorf("identityFieldConflict(%v, %v) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}
+
 func datasetFixture() *supersetv1alpha1.SupersetDataset {
 	ds := importTestDataset()
 	ds.Generation = 1
@@ -313,7 +495,7 @@ func readyDatabase() *supersetv1alpha1.SupersetDatabase {
 
 func TestSupersetDatasetReconcile(t *testing.T) {
 	ctx := context.Background()
-	req := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "default", Name: "ds"}}
+	req := ctrl.Request{Namespace: "default", Name: "ds"}
 	newReconciler := func(t *testing.T, objs ...client.Object) (*SupersetDatasetReconciler, client.Client) {
 		c := importTestClient(t, objs...)
 		return &SupersetDatasetReconciler{Client: c, Scheme: testScheme(t)}, c
@@ -444,6 +626,100 @@ func TestSupersetDatasetReconcile(t *testing.T) {
 		}
 		if err := c.Get(ctx, jobKey, &batchv1.Job{}); !apierrors.IsNotFound(err) {
 			t.Errorf("failed Job should be deleted, Get error = %v", err)
+		}
+	})
+
+	t.Run("does not retry a client configuration error", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, readyDatabase(), datasetFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"config_error","status":404}`)
+
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile = (%+v, %v), want empty result without requeue", res, err)
+		}
+		ds := get(t, c)
+		requireAvailable(t, ds.Status.Conditions, metav1.ConditionFalse, "UnableToAccess")
+		if !strings.Contains(meta.FindStatusCondition(ds.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable).Message, "HTTP 404") {
+			t.Errorf("condition message should name the HTTP status: %q", meta.FindStatusCondition(ds.Status.Conditions, supersetv1alpha1.ConditionTypeAvailable).Message)
+		}
+		if ds.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0 (no retry for client errors)", ds.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); err != nil {
+			t.Errorf("failed Job should be kept for inspection, Get error = %v", err)
+		}
+
+		// A repeat reconcile must not consume retries or recreate work.
+		if res, err = r.Reconcile(ctx, req); err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("repeated Reconcile = (%+v, %v), want empty result", res, err)
+		}
+		if ds = get(t, c); ds.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0", ds.Status.RetryCount)
+		}
+
+		// Once the 1h TTL garbage-collects the Job, the Owns(Job) watch fires
+		// a reconcile that must not recreate (and re-run) the failed import.
+		if err := c.Delete(ctx, &batchv1.Job{Name: jobKey.Name, Namespace: jobKey.Namespace}); err != nil {
+			t.Fatal(err)
+		}
+		if res, err = r.Reconcile(ctx, req); err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile after Job GC = (%+v, %v), want empty result", res, err)
+		}
+		jobs := &batchv1.JobList{}
+		if err := c.List(ctx, jobs); err != nil || len(jobs.Items) != 0 {
+			t.Errorf("no Job should be recreated, got %d (err %v)", len(jobs.Items), err)
+		}
+		requireAvailable(t, get(t, c).Status.Conditions, metav1.ConditionFalse, "UnableToAccess")
+	})
+
+	t.Run("does not retry an identity collision", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, readyDatabase(), datasetFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"identity_collision","status":"conflict"}`)
+
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res != (ctrl.Result{}) {
+			t.Fatalf("Reconcile = (%+v, %v), want empty result without requeue", res, err)
+		}
+		ds := get(t, c)
+		requireAvailable(t, ds.Status.Conditions, metav1.ConditionFalse, "IdentityCollision")
+		if ds.Status.RetryCount != 0 {
+			t.Errorf("retryCount = %d, want 0 (no retry for identity collisions)", ds.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); err != nil {
+			t.Errorf("failed Job should be kept for inspection, Get error = %v", err)
+		}
+	})
+
+	t.Run("retries failures without a no-retry classification", func(t *testing.T) {
+		parent, svc := importTestParent("parent")
+		r, c := newReconciler(t, parent, svc, readyDatabase(), datasetFixture())
+		if _, err := r.Reconcile(ctx, req); err != nil {
+			t.Fatal(err)
+		}
+		jobKey := types.NamespacedName{Namespace: "default", Name: get(t, c).Status.JobName}
+		failImportJobWithTerminationMessage(t, c, jobKey, `{"category":"http_error","status":502}`)
+
+		res, err := r.Reconcile(ctx, req)
+		if err != nil || res.RequeueAfter != importRequeueInterval {
+			t.Fatalf("Reconcile = (%+v, %v)", res, err)
+		}
+		ds := get(t, c)
+		requireAvailable(t, ds.Status.Conditions, metav1.ConditionFalse, "ImportFailed")
+		if ds.Status.RetryCount != 1 {
+			t.Errorf("retryCount = %d, want 1", ds.Status.RetryCount)
+		}
+		if err := c.Get(ctx, jobKey, &batchv1.Job{}); !apierrors.IsNotFound(err) {
+			t.Errorf("failed Job should be deleted for retry, Get error = %v", err)
 		}
 	})
 

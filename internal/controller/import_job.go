@@ -99,7 +99,7 @@ func ensureImportJob(ctx context.Context, c client.Client, scheme *runtime.Schem
 		"superset.apache.org/import-checksum": short,
 		common.LabelKeyImportJob:              "true",
 	}
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: cmName, Namespace: cfg.Child.GetNamespace(), Labels: labels}, Data: map[string]string{"superset_import_runner.py": ImportRunnerScript}}
+	cm := &corev1.ConfigMap{Name: cmName, Namespace: cfg.Child.GetNamespace(), Labels: labels, Data: map[string]string{"superset_import_runner.py": ImportRunnerScript}}
 	if err := controllerutil.SetControllerReference(cfg.Child, cm, scheme); err != nil {
 		return nil, "", err
 	}
@@ -220,11 +220,11 @@ func buildImportJob(cfg importJobConfig, name, cmName string, labels map[string]
 	ttl := int32(3600)
 	activeDeadline := int64(importJobTimeout.Seconds())
 	checksum := cfg.Checksum
-	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: cfg.Child.GetNamespace(), Labels: labels, Annotations: map[string]string{"superset.apache.org/import-checksum": checksum, "superset.apache.org/checksum-short": checksumShort}}, Spec: batchv1.JobSpec{
+	return &batchv1.Job{Name: name, Namespace: cfg.Child.GetNamespace(), Labels: labels, Annotations: map[string]string{"superset.apache.org/import-checksum": checksum, "superset.apache.org/checksum-short": checksumShort}, Spec: batchv1.JobSpec{
 		BackoffLimit: &backoff, TTLSecondsAfterFinished: &ttl, ActiveDeadlineSeconds: &activeDeadline,
 		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: labels}, Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyNever,
 			Containers: []corev1.Container{{Name: common.Container, Image: cfg.Image, Command: []string{"python", importScriptPath}, Env: envs, VolumeMounts: []corev1.VolumeMount{{Name: "runner", MountPath: "/app/pythonpath", ReadOnly: true}}}},
-			Volumes:    []corev1.Volume{{Name: "runner", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: cmName}}}}},
+			Volumes:    []corev1.Volume{{Name: "runner", ConfigMap: &corev1.ConfigMapVolumeSource{Name: cmName}}},
 		}}}}
 }
 
