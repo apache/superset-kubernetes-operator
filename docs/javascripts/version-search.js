@@ -21,23 +21,21 @@
   const VERSION_SEGMENT = /^(?:main|latest|[0-9]+\.[0-9]+)$/;
   const STORAGE_PREFIX = "superset-kubernetes-operator-docs-version:";
   const script = document.currentScript;
-  if (!script) return;
+  if (!script || window.__versionSearchInstalled) return;
+  window.__versionSearchInstalled = true;
 
   // <root>/[<version>/]javascripts/version-search.js -> <root>/
   const scriptURL = new URL(script.src);
   const parts = scriptURL.pathname.replace(/javascripts\/version-search\.js$/, "").split("/").filter(Boolean);
-  if (parts.length && VERSION_SEGMENT.test(parts[parts.length - 1])) parts.pop();
-  const rootURL = new URL(`/${parts.join("/")}${parts.length ? "/" : ""}`, scriptURL.origin);
-  const originalFetch = window.fetch.bind(window);
+  if (VERSION_SEGMENT.test(parts[parts.length - 1] ?? "")) parts.pop();
+  const rootURL = new URL(parts.map((part) => `${part}/`).join(""), `${scriptURL.origin}/`);
   const NativeXHR = window.XMLHttpRequest;
 
-  function currentVersion() {
-    const segment = window.location.pathname.slice(rootURL.pathname.length).split("/")[0];
-    return VERSION_SEGMENT.test(segment) ? segment : null;
-  }
+  // Segments of a URL's path below the site root.
+  const segments = (url) => url.pathname.slice(rootURL.pathname.length).split("/").filter(Boolean);
 
   async function fetchJSON(path) {
-    const response = await originalFetch(new URL(path, rootURL));
+    const response = await window.fetch(new URL(path, rootURL));
     if (!response.ok) throw new Error(`${path} returned ${response.status}`);
     return response.json();
   }
@@ -50,107 +48,89 @@
     }
   }
 
-  // Versioned pages know their version from the URL; latest/ resolves through the manifest
-  // because it only holds redirect stubs. Shared pages use the remembered choice, else latest.
-  async function selectedVersion(active) {
+  // Versioned pages know their version from the URL. latest/ and shared pages use the manifest.
+  async function selectedVersion() {
+    const [first] = segments(new URL(window.location.href));
+    const active = VERSION_SEGMENT.test(first ?? "") ? first : null;
     if (active && active !== "latest") return active;
     const versions = await fetchJSON("versions.json");
     const find = (name) =>
       name && versions.find((entry) => entry.version === name || (entry.aliases || []).includes(name));
-    const preferred = active === "latest" ? null : find(readPreferredVersion());
+    const preferred = active ? null : find(readPreferredVersion());
     return (preferred || find("latest") || versions[0])?.version;
   }
 
-  const withPrefix = (items, prefix) =>
-    (items || []).map((item) => ({ ...item, location: `${prefix}${item.location || ""}` }));
+  async function tryFetchIndex(path) {
+    try {
+      return await fetchJSON(path);
+    } catch (error) {
+      console.warn(`version-search: could not load ${path}`, error);
+      return null;
+    }
+  }
 
-  // Locations are relative to the page's base: a versioned page reaches shared pages via "../",
-  // a shared page reaches versioned pages via "<version>/".
-  async function loadMergedIndex() {
-    const active = currentVersion();
-    const version = await selectedVersion(active);
+  // The theme resolves every location as new URL(`./${location}`, base), so locations
+  // must stay relative: climb from base to the site root, then go down.
+  async function loadMergedIndex(base) {
+    const version = await selectedVersion();
     if (!version) throw new Error("no documentation version available");
-    const results = await Promise.allSettled([fetchJSON(`${version}/search.json`), fetchJSON("search.json")]);
-    const [versioned, shared] = results.map((result, index) => {
-      if (result.status === "rejected") {
-        const path = index === 0 ? `${version}/search.json` : "search.json";
-        console.warn(`version-search: could not load ${path}; search results may be incomplete`, result.reason);
-        return undefined;
-      }
-      return result.value;
-    });
-    const base = versioned || shared;
-    if (!base) throw new Error("no search index could be loaded");
+    const [versioned, shared] = await Promise.all([
+      tryFetchIndex(`${version}/search.json`),
+      tryFetchIndex("search.json"),
+    ]);
+    if (!versioned && !shared) throw new Error("no search index could be loaded");
+    const up = "../".repeat(segments(base).length);
+    const relocate = (index, prefix) =>
+      (index?.items ?? []).map((item) => ({ ...item, location: `${up}${prefix}${item.location ?? ""}` }));
     return {
-      ...base,
-      items: [
-        ...withPrefix(shared?.items, active ? "../" : ""),
-        ...withPrefix(versioned?.items, active ? "" : `${version}/`),
-      ],
+      ...(versioned || shared),
+      items: [...relocate(shared, ""), ...relocate(versioned, `${version}/`)],
     };
   }
 
-  // The pinned bundle reads status and response after a "load" event.
-  // If it starts reading readyState or responseText, define them here too.
-  // On theme upgrades, smoke-test search on a shared and a versioned page: if the
-  // bundle stops using XMLHttpRequest, this patch is silently bypassed.
-  function respondWith(xhr, index) {
-    const text = JSON.stringify(index);
-    const type = xhr.responseType;
-    const response =
-      type === "json" ? index : type === "blob" ? new Blob([text], { type: "application/json" }) : text;
-    Object.defineProperties(xhr, {
-      status: { value: 200, configurable: true },
-      response: { value: response, configurable: true },
-    });
-    for (const name of ["load", "loadend"]) xhr.dispatchEvent(new ProgressEvent(name));
-  }
+  // The theme (checked: zensical-ui 0.0.41) requests search.json with XMLHttpRequest,
+  // responseType "blob", and reads status and response on "load". Retest search on upgrades.
+  window.XMLHttpRequest = class extends NativeXHR {
+    constructor() {
+      super();
+      this._searchURL = null;
+      this._request = 0; // bumped by open() and abort() so stale merges are dropped
+    }
 
-  function VersionAwareXHR() {
-    const xhr = new NativeXHR();
-    const nativeOpen = xhr.open.bind(xhr);
-    const nativeSend = xhr.send.bind(xhr);
-    const nativeAbort = xhr.abort.bind(xhr);
-    const nativeSetRequestHeader = xhr.setRequestHeader.bind(xhr);
-    let searchURL = null;
-    let aborted = false;
+    open(method, url, ...args) {
+      const target = new URL(url, document.baseURI);
+      const isSearch =
+        String(method).toUpperCase() === "GET" &&
+        target.origin === rootURL.origin &&
+        target.pathname.endsWith("/search.json");
+      this._searchURL = isSearch ? target : null;
+      this._request += 1;
+      super.open(method, url, ...args);
+    }
 
-    xhr.open = function (method, url, ...args) {
-      const requestURL = new URL(url, document.baseURI);
-      aborted = false;
-      searchURL =
-        method.toUpperCase() === "GET" &&
-        requestURL.origin === rootURL.origin &&
-        requestURL.pathname.endsWith("/search.json")
-          ? requestURL
-          : null;
-      // An intercepted request is not opened natively unless we fall back to it.
-      return searchURL ? undefined : nativeOpen(method, url, ...args);
-    };
-    // Headers are irrelevant for a static GET and would throw on an unopened XHR.
-    xhr.setRequestHeader = (name, value) => (searchURL ? undefined : nativeSetRequestHeader(name, value));
-    xhr.abort = function () {
-      aborted = true;
-      nativeAbort();
-    };
-    xhr.send = function (body) {
-      if (!searchURL) return nativeSend(body);
-      loadMergedIndex().then(
+    send(body) {
+      if (!this._searchURL) return super.send(body);
+      const request = this._request;
+      loadMergedIndex(new URL(".", this._searchURL)).then(
         (index) => {
-          if (!aborted) respondWith(xhr, index);
+          if (request !== this._request) return;
+          Object.defineProperties(this, {
+            status: { value: 200, configurable: true },
+            response: { value: new Blob([JSON.stringify(index)]), configurable: true },
+          });
+          this.dispatchEvent(new ProgressEvent("load"));
+          this.dispatchEvent(new ProgressEvent("loadend"));
         },
         (error) => {
           console.warn("version-search: using the original search index", error);
-          if (aborted) return;
-          nativeOpen("GET", searchURL.href, true); // listeners are already attached natively
-          nativeSend(body);
+          if (request === this._request) super.send(body);
         },
       );
-    };
-    return xhr;
-  }
+    }
 
-  VersionAwareXHR.prototype = NativeXHR.prototype;
-  Object.setPrototypeOf(VersionAwareXHR, NativeXHR);
-  window.XMLHttpRequest = VersionAwareXHR;
+    abort() {
+      this._request += 1;
+      super.abort();
+    }
+  };
 })();
