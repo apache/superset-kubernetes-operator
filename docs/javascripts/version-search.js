@@ -105,6 +105,9 @@
         target.pathname.endsWith("/search.json");
       this._searchURL = isSearch ? target : null;
       this._request += 1;
+      // Drop values served for an earlier search request so a reused object reads the native ones.
+      delete this.status;
+      delete this.response;
       super.open(method, url, ...args);
     }
 
