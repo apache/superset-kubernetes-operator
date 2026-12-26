@@ -154,7 +154,7 @@ Migrate only ever runs `superset db upgrade`; the operator never runs `superset 
 
 ## Drain Behavior
 
-Each task declares whether it requires components to be drained (scaled to zero) before execution. The operator drains once before the first pending task that requires it when at least one configured component has desired replicas greater than zero, and recreates components after the pipeline completes. A config-only change that only re-runs the default init task does not drain components.
+Each task declares whether it requires components to be drained (scaled to zero) before execution. The operator drains once before the first pending task that requires it when at least one configured component has desired replicas greater than zero, and recreates components after the pipeline completes. Components removed from the spec in the same update are drained too. A config-only change that only re-runs the default init task does not drain components.
 
 | Task | Default `requiresDrain` | Rationale |
 |------|------------------------|-----------|

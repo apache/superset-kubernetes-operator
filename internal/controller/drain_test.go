@@ -27,6 +27,7 @@ import (
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/events"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -483,6 +484,50 @@ func TestDrainComponents_DeletesOwnedResourcesWithoutLabels(t *testing.T) {
 		if err := c.Get(ctx, client.ObjectKey{Name: name, Namespace: "default"}, obj); err == nil {
 			t.Errorf("expected owned %T without labels deleted during drain", obj)
 		}
+	}
+}
+
+// Removing a component in the same update as an image change must drain that
+// component too, otherwise its pods block the lifecycle pipeline forever.
+func TestReconcileLifecycle_DrainsComponentRemovedFromSpec(t *testing.T) {
+	ctx := context.Background()
+	scheme := testScheme(t)
+	superset := &supersetv1alpha1.Superset{
+		Name: "test", Namespace: "default", UID: "uid-1",
+		Spec: supersetv1alpha1.SupersetSpec{
+			Image:     supersetv1alpha1.ImageSpec{Repository: "apache/superset", Tag: "6.0.1"},
+			WebServer: &supersetv1alpha1.WebServerComponentSpec{},
+		},
+		Status: supersetv1alpha1.SupersetStatus{LastLifecycleImage: "apache/superset:6.0.0"},
+	}
+	workerLabels := podOperatorLabels("celery-worker", "test", "test")
+	workerDeploy := &appsv1.Deployment{
+		Name: "test-celery-worker", Namespace: "default", Labels: workerLabels, OwnerReferences: controllerRefTo(superset)}
+	workerPod := &corev1.Pod{Name: "test-celery-worker-x", Namespace: "default", Labels: workerLabels}
+
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(superset, workerDeploy, workerPod).Build()
+	r := &SupersetReconciler{Client: c, Scheme: scheme, Recorder: events.NewFakeRecorder(10)}
+
+	if _, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa"); err != nil {
+		t.Fatalf("reconcileLifecycle: %v", err)
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(workerDeploy), &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("expected removed component's Deployment deleted during drain, got err=%v", err)
+	}
+
+	// The fake client has no garbage collector, so remove the pod by hand.
+	if err := c.Delete(ctx, workerPod); err != nil {
+		t.Fatalf("deleting worker pod: %v", err)
+	}
+	if _, err := r.reconcileLifecycle(ctx, superset, "config-checksum", nil, "sa"); err != nil {
+		t.Fatalf("reconcileLifecycle after drain: %v", err)
+	}
+	job, err := getTaskJob(t, c, "default", "test-migrate")
+	if err != nil {
+		t.Fatalf("get migrate job: %v", err)
+	}
+	if job == nil {
+		t.Fatal("expected migrate Job once the removed component is drained")
 	}
 }
 
