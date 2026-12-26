@@ -86,6 +86,26 @@ func (r *SupersetReconciler) buildSeedCommand(superset *supersetv1alpha1.Superse
 	return []string{bootstrapShell, "-c", buildPostgresSeedScript(seed)}
 }
 
+// seedPipefailLauncher runs the script passed as $1 with pipefail, so a failed
+// dump fails the Job instead of being hidden by the restore client's exit code.
+// It falls back to bash because /bin/sh in Debian-based images may be a dash
+// without pipefail. Without either, it fails before the script drops anything.
+const seedPipefailLauncher = `if (set -o pipefail) 2>/dev/null; then exec /bin/sh -o pipefail -c "$1"; fi
+exec bash -o pipefail -c "$1"`
+
+// seedJobCommand returns the command the seed Job runs. Pipefail is added here
+// and not in buildSeedCommand because that output is hashed into the seed
+// checksum: changing it would make an operator upgrade re-seed, and so drop,
+// every seeded database.
+func (r *SupersetReconciler) seedJobCommand(superset *supersetv1alpha1.Superset) []string {
+	cmd := r.buildSeedCommand(superset)
+	if len(superset.Spec.Lifecycle.Seed.Command) > 0 {
+		return cmd
+	}
+	script := cmd[len(cmd)-1]
+	return []string{bootstrapShell, "-c", seedPipefailLauncher, "seed", script}
+}
+
 func buildPostgresSeedScript(seed *supersetv1alpha1.SeedTaskSpec) string {
 	var b strings.Builder
 	b.WriteString(`set -e

@@ -21,6 +21,10 @@ package controller
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -420,8 +424,77 @@ func TestBuildSeedTaskFlatSpec_CommandOnContainer(t *testing.T) {
 	if len(cmd) == 0 {
 		t.Fatal("expected command on seed pod container, got nil")
 	}
-	if cmd[0] != "/bin/sh" || !strings.Contains(cmd[2], "pg_dump") {
+	if cmd[0] != "/bin/sh" || !strings.Contains(cmd[len(cmd)-1], "pg_dump") {
 		t.Errorf("expected pg_dump shell command, got: %v", cmd)
+	}
+}
+
+// Runs the seed Job's command against stub database clients: a dump that fails
+// must fail the Job, or the pipeline migrates an empty database and reports
+// success.
+func TestSeedJobCommand_ExitCode(t *testing.T) {
+	tests := []struct {
+		name     string
+		dbType   supersetv1alpha1.DatabaseType
+		dumpExit int
+	}{
+		{"postgres dump succeeds", "PostgreSQL", 0},
+		{"postgres dump fails", "PostgreSQL", 3},
+		{"mysql dump succeeds", "MySQL", 0},
+		{"mysql dump fails", "MySQL", 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bin := t.TempDir()
+			stubs := map[string]int{"dropdb": 0, "createdb": 0, "psql": 0, "mysql": 0, "pg_dump": tt.dumpExit, "mysqldump": tt.dumpExit}
+			for name, exit := range stubs {
+				stub := fmt.Sprintf("#!/bin/sh\nexit %d\n", exit)
+				if err := os.WriteFile(filepath.Join(bin, name), []byte(stub), 0o755); err != nil {
+					t.Fatalf("writing %s stub: %v", name, err)
+				}
+			}
+
+			superset := &supersetv1alpha1.Superset{Spec: supersetv1alpha1.SupersetSpec{
+				Metastore: &supersetv1alpha1.MetastoreSpec{Type: &tt.dbType},
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{}},
+			}}
+			flatSpec := (&SupersetReconciler{}).buildSeedTaskFlatSpec(superset, "default", &resolution.SharedInput{})
+			command := buildInitPod(&flatSpec).Containers[0].Command
+
+			cmd := exec.Command(command[0], command[1:]...)
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"))
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil {
+				t.Fatalf("running seed command: %v", err)
+			}
+			if got := cmd.ProcessState.ExitCode(); got != tt.dumpExit {
+				t.Errorf("exit code = %d, want %d\n%s", got, tt.dumpExit, out)
+			}
+		})
+	}
+}
+
+// The command is hashed into the seed checksum, so a change to the default
+// scripts re-seeds (drops) every seeded database when the operator is upgraded.
+func TestSeedChecksumCommand_IsStableAcrossOperatorUpgrades(t *testing.T) {
+	tests := []struct {
+		dbType supersetv1alpha1.DatabaseType
+		want   string
+	}{
+		{"PostgreSQL", "sha256:2dfeff6a78147d4ad657645f32c4dc118ef989cc0085b56c3af3f189415fa8ff"},
+		{"MySQL", "sha256:8e7075f154f36420eaa0b088ae1d338c23d38fa175e56cfc483c1b9a2703fb43"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.dbType), func(t *testing.T) {
+			superset := &supersetv1alpha1.Superset{Spec: supersetv1alpha1.SupersetSpec{
+				Metastore: &supersetv1alpha1.MetastoreSpec{Type: &tt.dbType},
+				Lifecycle: &supersetv1alpha1.LifecycleSpec{Seed: &supersetv1alpha1.SeedTaskSpec{}},
+			}}
+			command := lifecycleTaskDescriptorByType("Seed").BuildCommand(&SupersetReconciler{}, superset)
+			if got := computeChecksum(command); got != tt.want {
+				t.Errorf("seed command checksum = %s, want %s", got, tt.want)
+			}
+		})
 	}
 }
 
