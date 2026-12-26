@@ -66,6 +66,7 @@ extra_javascript = [
 ]
 
 [project.theme]
+custom_dir = "overrides"
 features = [
   "content.code.copy",
   "navigation.sections",
