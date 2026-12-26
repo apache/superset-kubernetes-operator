@@ -507,7 +507,7 @@ To disable seed without removing its configuration, set `disabled: true`.
 
 ### Custom Seed Command
 
-By default the operator constructs a streaming `pg_dump | psql` (or `mysqldump | mysql`) command. Override it for custom workflows (anonymization, database-native snapshots, etc.):
+By default the operator constructs a streaming `pg_dump | psql` (or `mysqldump | mysql`) command and fails the task if the dump or the restore client exits with an error. Override it for custom workflows (anonymization, database-native snapshots, etc.):
 
 ```yaml
 spec:

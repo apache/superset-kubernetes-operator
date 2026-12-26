@@ -53,7 +53,7 @@ func (r *SupersetReconciler) buildSeedTaskFlatSpec(
 	instanceName := superset.Name + suffixSeed
 
 	seedEnvVars := collectSeedEnvVars(superset)
-	seedCmd := r.buildSeedCommand(superset)
+	seedCmd := r.seedJobCommand(superset)
 	comp := convertSeedComponent(seed, seedCmd)
 	operatorInjected := &resolution.OperatorInjected{Env: seedEnvVars}
 
