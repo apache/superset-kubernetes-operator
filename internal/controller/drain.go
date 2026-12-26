@@ -152,14 +152,13 @@ func hasDrainableComponents(superset *supersetv1alpha1.Superset) bool {
 }
 
 // drainComponents deletes component workloads and traffic resources directly.
+// It covers every component type, not only those in the spec: a component
+// removed in the same update still has pods, which the check below waits for.
 // Returns (drained, error) where drained=true means no component Deployments remain.
 func (r *SupersetReconciler) drainComponents(ctx context.Context, superset *supersetv1alpha1.Superset) (bool, error) {
 	log := logf.FromContext(ctx)
 
 	for _, desc := range componentDescriptors {
-		if desc.extract(&superset.Spec) == nil {
-			continue
-		}
 		// The web-server Service stays so it can route to the maintenance page.
 		deleteService := desc.componentType != naming.ComponentWebServer
 		if err := r.deleteComponentWorkload(ctx, superset, desc.componentType, deleteService); err != nil {
