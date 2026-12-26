@@ -17,10 +17,10 @@
 set -euo pipefail
 
 # renovate: datasource=github-release-attachments depName=oras-project/oras versioning=semver-coerced
-ORAS_VERSION="${ORAS_VERSION:-v1.4.0}"
+ORAS_VERSION="${ORAS_VERSION:-v1.5.0}"
 ORAS_VERSION_NO_PREFIX="${ORAS_VERSION#v}"
 ORAS_PLATFORM="${ORAS_PLATFORM:-linux_amd64}"
-ORAS_SHA256="${ORAS_SHA256:-d8e1dce2fd8ce996f1d901845b688eb0cf505a6082897606f053825bb47935d1}"
+ORAS_SHA256="${ORAS_SHA256:-a3f9600ede822fa0eacc1160cb27243c1253f62cf2ddada7bebe203c551e6bb6}"
 
 archive="oras_${ORAS_VERSION_NO_PREFIX}_${ORAS_PLATFORM}.tar.gz"
 url="https://github.com/oras-project/oras/releases/download/${ORAS_VERSION}/${archive}"
